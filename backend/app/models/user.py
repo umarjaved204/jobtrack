@@ -5,7 +5,7 @@ from sqlalchemy import CheckConstraint, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
-from app.models.enums import ThemePreference, str_enum
+from app.models.enums import EmailTokenPurpose, ThemePreference, str_enum
 
 
 class User(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -24,6 +24,8 @@ class User(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         server_default=ThemePreference.SYSTEM.value,
     )
     accent: Mapped[str] = mapped_column(String(20), default="vermilion", server_default="vermilion")
+    # Set when the user opens a verification link. Verification never blocks using the app.
+    email_verified_at: Mapped[datetime | None]
 
 
 class RefreshToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -42,3 +44,24 @@ class RefreshToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime]
     revoked_at: Mapped[datetime | None]
+
+
+class EmailToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """A single-use token sent by email (verify the address, reset the password; ADR 0002).
+
+    Like refresh tokens, only the SHA-256 hash is stored. A token is spent by setting
+    `used_at`; issuing a new one for the same purpose spends the user's older ones, so only
+    the latest link works.
+    """
+
+    __tablename__ = "email_tokens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    purpose: Mapped[EmailTokenPurpose] = mapped_column(
+        str_enum(EmailTokenPurpose, "email_token_purpose")
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]

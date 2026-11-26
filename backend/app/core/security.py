@@ -76,3 +76,13 @@ def generate_refresh_token() -> str:
 def hash_refresh_token(token: str) -> str:
     # A fast hash is fine here (unlike passwords): the token has 256 bits of entropy.
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def generate_email_token() -> str:
+    """Single-use token for an emailed link (verify email, reset password)."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_email_token(token: str) -> str:
+    # As for refresh tokens: 256 bits of entropy, so a fast hash is enough.
+    return hashlib.sha256(token.encode()).hexdigest()

@@ -39,9 +39,23 @@ def test_production_accepts_smtp_to_a_real_host() -> None:
         jwt_secret_key=STRONG_SECRET,
         refresh_cookie_secure=True,
         smtp_host="smtp.mail-relay.net",
+        public_app_url="https://jobtrack-demo.vercel.app/",
     )
 
     assert settings.email_delivery == "smtp"
+    assert settings.public_app_url == "https://jobtrack-demo.vercel.app"  # no trailing slash
+
+
+def test_production_links_must_use_https() -> None:
+    """Emailed links carry single-use tokens."""
+    with pytest.raises(ValidationError, match="PUBLIC_APP_URL"):
+        Settings(
+            environment="production",
+            jwt_secret_key=STRONG_SECRET,
+            refresh_cookie_secure=True,
+            smtp_host="smtp.mail-relay.net",
+            public_app_url="http://jobtrack-demo.vercel.app",
+        )
 
 
 def test_email_delivery_defaults_to_smtp_for_the_local_mail_catcher(

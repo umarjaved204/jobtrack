@@ -71,6 +71,12 @@ class Settings(BaseSettings):
     smtp_port: int = Field(default=1025, gt=0, le=65535)
     smtp_timeout_seconds: float = Field(default=10, gt=0)
     email_from: str = "JobTrack <no-reply@jobtrack.local>"
+    # Where emailed links point: the SPA's origin (no trailing slash).
+    public_app_url: str = "http://localhost:5173"
+    email_verify_token_hours: int = Field(default=24, gt=0)
+    # Per user, for "resend the verification email".
+    rate_limit_verify_resend_per_user: int = Field(default=3, gt=0)
+    rate_limit_verify_resend_window_seconds: int = Field(default=3600, gt=0)
 
     # ---- AI match (docs/adr/0004). Where the embeddings are computed:
     #   client: in the user's browser (Transformers.js); the server only tokenizes. Production.
@@ -99,6 +105,11 @@ class Settings(BaseSettings):
                     return "postgresql+psycopg://" + value.removeprefix(prefix)
         return value
 
+    @field_validator("public_app_url")
+    @classmethod
+    def _no_trailing_slash(cls, value: str) -> str:
+        return value.rstrip("/")
+
     @model_validator(mode="after")
     def _check_production_safety(self) -> Self:
         if self.environment == "production":
@@ -111,6 +122,9 @@ class Settings(BaseSettings):
                 # The localhost default is the dev mail catcher: in production it would
                 # silently send nothing. Choose a real host or EMAIL_DELIVERY=disabled.
                 raise ValueError("EMAIL_DELIVERY=smtp in production needs a real SMTP_HOST")
+            if self.email_delivery != "disabled" and not self.public_app_url.startswith("https://"):
+                # Emailed links carry single-use tokens: never over plain HTTP.
+                raise ValueError("PUBLIC_APP_URL must be an https:// URL in production")
         return self
 
 

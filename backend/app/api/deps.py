@@ -6,12 +6,14 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.email import EmailSender, get_email_sender
 from app.core.errors import UnauthorizedError
 from app.core.security import InvalidAccessTokenError, decode_access_token
 from app.db.session import get_db
 from app.models import User
 
 DbSession = Annotated[Session, Depends(get_db)]
+EmailSenderDep = Annotated[EmailSender, Depends(get_email_sender)]
 
 # HTTPBearer (not OAuth2PasswordBearer): login takes JSON, not a form, and Swagger's
 # "Authorize" button then simply accepts a pasted access token.

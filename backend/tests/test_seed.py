@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models import Application, ApplicationEvent, User
+from app.models import Application, ApplicationEvent, EmailToken, User
 from app.models.enums import ApplicationStatus, CalendarEventKind, EventType
 from app.schemas.reminder import ReminderStatus
 from app.services import analytics, reminders, resumes
@@ -17,6 +17,7 @@ from app.services import auth as auth_service
 from app.services import calendar as calendar_service
 from scripts import seed
 from tests.fake_dns import FakeResolver
+from tests.fake_email import FakeEmailSender
 
 NOW = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
 
@@ -24,6 +25,17 @@ NOW = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
 @pytest.fixture
 def seeded(db: Session) -> seed.SeedSummary:
     return seed.seed_demo_data(db, now=NOW)
+
+
+def test_demo_account_is_confirmed_and_gets_no_email(
+    db: Session, seeded: seed.SeedSummary, fake_email: FakeEmailSender
+) -> None:
+    """No emails for seed/demo accounts (ADR 0002); confirmed, so no banner in the demo."""
+    user = db.get_one(User, seeded.user_id)
+
+    assert user.email_verified_at is not None
+    assert fake_email.sent == []
+    assert db.scalars(select(EmailToken).where(EmailToken.user_id == user.id)).all() == []
 
 
 def demo_applications(db: Session, user_id: str) -> list[Application]:

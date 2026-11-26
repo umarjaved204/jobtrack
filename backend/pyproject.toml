@@ -43,6 +43,8 @@ select = [
   "RUF",      # ruff-specific
   "S",        # bandit (security)
 ]
+# User-facing text (API messages, emails) uses typographic apostrophes, as the UI does.
+allowed-confusables = ["’"]
 ignore = []
 
 [tool.ruff.lint.per-file-ignores]

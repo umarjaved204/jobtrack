@@ -20,6 +20,8 @@ class UserRead(BaseModel):
     theme: ThemePreference
     accent: str
     created_at: datetime
+    # None until the user opens a verification link (verification is non-blocking).
+    email_verified_at: datetime | None
 
 
 class UserUpdate(BaseModel):
