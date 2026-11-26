@@ -75,3 +75,4 @@ limiter (`app/core/rate_limit.py`). Two things matter in production:
 | `MIGRATION_DATABASE_URL` | Neon **direct** connection string |
 | `JWT_SECRET_KEY` | random, 32+ chars: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `REFRESH_COOKIE_SECURE` | `true` (the app refuses to start in production otherwise) |
+| `EMAIL_DELIVERY` | `disabled` for the demo (no email provider: the UI hides resend and "Forgot password"). `smtp` with the localhost default is refused in production |

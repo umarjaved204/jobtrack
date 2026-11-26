@@ -1,4 +1,4 @@
-# Local development stack: Postgres + FastAPI (auto-reload) + Vite (HMR).
+# Local development stack: Postgres + FastAPI (auto-reload) + Vite (HMR) + Mailpit (mail catcher).
 # Usage: cp .env.example .env && docker compose up --build
 name: jobtrack
 
@@ -22,6 +22,16 @@ services:
       retries: 10
       start_period: 10s
 
+  # Catches every email the backend sends (verification, password reset): nothing leaves
+  # this machine. Inbox: http://localhost:8025. SMTP on 1025, also published so a backend run
+  # outside Docker (`uv run uvicorn ...`) reaches it with the default SMTP settings.
+  mailpit:
+    # Exact version: the CI e2e job runs the same image (.github/workflows/ci.yml).
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - '${MAILPIT_UI_PORT:-8025}:8025'
+      - '${MAILPIT_SMTP_PORT:-1025}:1025'
+
   backend:
     build: ./backend
     # Override the production CMD: migrate, then serve with auto-reload for development.
@@ -33,6 +43,10 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-insecure-jwt-secret-change-me}
       # AI match embeddings: client (browser, default) | server (fastembed here) | off.
       MATCH_EMBEDDINGS: ${MATCH_EMBEDDINGS:-client}
+      # Outgoing email goes to Mailpit (smtp) unless EMAIL_DELIVERY=disabled.
+      EMAIL_DELIVERY: ${EMAIL_DELIVERY:-smtp}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
       # File events don't cross the Windows/macOS -> Linux VM bind-mount boundary reliably.
       WATCHFILES_FORCE_POLLING: 'true'
     ports:
@@ -43,6 +57,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      # Started, not healthy: a send that fails is logged and can be retried, never fatal.
+      mailpit:
+        condition: service_started
     healthcheck:
       test:
         [

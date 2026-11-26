@@ -62,6 +62,16 @@ class Settings(BaseSettings):
     email_domain_check_enabled: bool = True
     email_dns_timeout_seconds: int = Field(default=3, gt=0)
 
+    # ---- Outgoing email: verification and password-reset links (app/core/email.py).
+    #   smtp:     plain SMTP to SMTP_HOST:SMTP_PORT. The defaults reach Mailpit, the local
+    #             mail catcher (`docker compose up -d mailpit`, inbox at localhost:8025).
+    #   disabled: nothing is sent and the UI hides what needs email (the deployed demo).
+    email_delivery: Literal["smtp", "disabled"] = "smtp"
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=1025, gt=0, le=65535)
+    smtp_timeout_seconds: float = Field(default=10, gt=0)
+    email_from: str = "JobTrack <no-reply@jobtrack.local>"
+
     # ---- AI match (docs/adr/0004). Where the embeddings are computed:
     #   client: in the user's browser (Transformers.js); the server only tokenizes. Production.
     #   server: on this server with fastembed (dev, self-hosting, reference numbers).
@@ -97,6 +107,10 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET_KEY must be set to a random value of 32+ characters")
             if not self.refresh_cookie_secure:
                 raise ValueError("REFRESH_COOKIE_SECURE must be true in production")
+            if self.email_delivery == "smtp" and self.smtp_host in {"localhost", "127.0.0.1"}:
+                # The localhost default is the dev mail catcher: in production it would
+                # silently send nothing. Choose a real host or EMAIL_DELIVERY=disabled.
+                raise ValueError("EMAIL_DELIVERY=smtp in production needs a real SMTP_HOST")
         return self
 
 

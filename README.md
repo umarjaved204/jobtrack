@@ -53,6 +53,7 @@ docker compose up --build
 | API      | http://localhost:8000/api/v1/health |
 | API docs | http://localhost:8000/api/v1/docs |
 | Readiness | http://localhost:8000/api/v1/health/ready (checks the database) |
+| Mail (Mailpit) | http://localhost:8025 (every email the app sends lands here; nothing is delivered) |
 | Postgres | `localhost:5432` (user/password/db: `jobtrack`) |
 
 ### Option B: Native (faster feedback loop)
@@ -61,6 +62,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Node 24+, [pnpm](https://pnpm.i
 
 ```bash
 docker compose up -d db                 # just the database
+docker compose up -d mailpit            # optional: catches verification/reset emails
 
 cd backend
 cp .env.example .env
