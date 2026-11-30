@@ -77,6 +77,11 @@ class Settings(BaseSettings):
     # Per user, for "resend the verification email".
     rate_limit_verify_resend_per_user: int = Field(default=3, gt=0)
     rate_limit_verify_resend_window_seconds: int = Field(default=3600, gt=0)
+    # Reset links are short-lived: one grants the account.
+    email_reset_token_minutes: int = Field(default=30, gt=0)
+    # Per target email (known or not), for "send me a reset link": nobody can flood an inbox.
+    rate_limit_reset_per_email: int = Field(default=3, gt=0)
+    rate_limit_reset_email_window_seconds: int = Field(default=3600, gt=0)
 
     # ---- AI match (docs/adr/0004). Where the embeddings are computed:
     #   client: in the user's browser (Transformers.js); the server only tokenizes. Production.

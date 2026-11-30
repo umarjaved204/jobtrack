@@ -36,6 +36,15 @@ class VerifyEmailRequest(BaseModel):
     token: Annotated[str, Field(min_length=1, max_length=200)]
 
 
+class PasswordResetRequest(BaseModel):
+    email: NormalizedEmail
+
+
+class PasswordResetConfirm(BaseModel):
+    token: Annotated[str, Field(min_length=1, max_length=200)]
+    password: NewPassword
+
+
 class AuthConfig(BaseModel):
     """What the sign-in and account screens can offer on this server."""
 

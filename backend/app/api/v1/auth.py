@@ -15,12 +15,14 @@ from app.schemas.auth import (
     AuthConfig,
     AuthResponse,
     LoginRequest,
+    PasswordResetConfirm,
+    PasswordResetRequest,
     RegisterRequest,
     VerifyEmailRequest,
 )
 from app.schemas.user import UserRead
 from app.services import auth as auth_service
-from app.services import verification
+from app.services import password_reset, verification
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -168,3 +170,49 @@ def resend_verification_email(
             ),
         )
     background.add_task(deliver, sender, verification.resend_verification(db, user))
+
+
+@router.post(
+    "/password-reset",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={**_RATE_LIMITED, 503: {"description": "This server sends no email"}},
+)
+def request_password_reset(
+    data: PasswordResetRequest,
+    request: Request,
+    db: DbSession,
+    background: BackgroundTasks,
+    sender: EmailSenderDep,
+) -> None:
+    """Email a reset link if an account uses this address. The answer is the same either
+    way, so it never reveals whether an account exists. Earlier links stop working."""
+    if not email_delivery_enabled():
+        raise ServiceUnavailableError(EMAIL_UNAVAILABLE)
+    _limit_per_ip(request, "password-reset")
+    settings = get_settings()
+    if settings.rate_limit_enabled:
+        # Counted for unknown addresses too, so a 429 reveals nothing either.
+        limiter.hit(
+            f"password-reset:email:{data.email}",
+            Limit(
+                settings.rate_limit_reset_per_email,
+                settings.rate_limit_reset_email_window_seconds,
+            ),
+        )
+    email = password_reset.reset_email_for(db, data.email)
+    if email is not None:
+        background.add_task(deliver, sender, email)
+
+
+@router.post(
+    "/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT, responses=_RATE_LIMITED
+)
+def confirm_password_reset(
+    data: PasswordResetConfirm, request: Request, db: DbSession, response: Response
+) -> None:
+    """Set a new password with the token from the emailed link. Every session is signed
+    out, this browser's included: the user then signs in with the new password. 400 for
+    any unusable token (the password is then unchanged)."""
+    _limit_per_ip(request, "password-reset-confirm")
+    password_reset.reset_password(db, data.token, data.password)
+    clear_refresh_cookie(response)
