@@ -113,6 +113,16 @@ export function markEmailVerified(queryClient: QueryClient, at: string = new Dat
   );
 }
 
+/** Same answer whether or not an account uses `email` (no account enumeration). */
+export function requestPasswordReset(email: string) {
+  return api.post('/auth/password-reset', { email });
+}
+
+/** POST only, and only with the new password: opening the link spends nothing. */
+export function confirmPasswordReset(token: string, password: string) {
+  return api.post('/auth/password-reset/confirm', { token, password });
+}
+
 export function updateProfile(patch: Partial<Pick<User, 'full_name' | 'theme' | 'accent'>>) {
   return api.patch<User>('/users/me', patch);
 }

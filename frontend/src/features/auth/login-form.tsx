@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import { PasswordInput } from '@/components/ui/password-input';
 import { isApiError } from '@/lib/api/errors';
 
 import { applyServerError } from './form-errors';
-import { useSignIn } from './hooks';
+import { useEmailDelivery, useSignIn } from './hooks';
 import { type LoginValues, loginSchema } from './schemas';
 import { useFormAlert } from './use-form-alert';
 
@@ -19,6 +19,7 @@ function LoginForm({ next }: { next: string }) {
   const navigate = useNavigate();
   const signIn = useSignIn();
   const alert = useFormAlert();
+  const emailDelivery = useEmailDelivery();
   const form = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },
@@ -58,6 +59,12 @@ function LoginForm({ next }: { next: string }) {
       <FormField label="Password" error={errors.password?.message}>
         <PasswordInput autoComplete="current-password" {...form.register('password')} />
       </FormField>
+      {/* Only where a reset email can actually be sent. */}
+      {emailDelivery && (
+        <Link to="/forgot-password" className="-mt-2 w-fit text-sm link">
+          Forgot your password?
+        </Link>
+      )}
       <Button type="submit" size="lg" disabled={isSubmitting || alert.isWaiting} className="mt-1">
         {isSubmitting
           ? 'Signing in…'

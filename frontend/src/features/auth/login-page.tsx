@@ -20,6 +20,12 @@ function LoginPage() {
           Your session expired. Sign in again to carry on.
         </Alert>
       )}
+      {reason === 'password-reset' && (
+        <Alert tone="info" className="mt-6">
+          Your password has been changed and you’ve been signed out everywhere. Sign in with the new
+          one.
+        </Alert>
+      )}
       {reason === 'deleted' && (
         <Alert tone="info" className="mt-6">
           Your account and everything in it have been deleted.

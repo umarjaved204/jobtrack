@@ -1,5 +1,8 @@
 import { isApiError } from '@/lib/api/errors';
 
+/** The server's text for any unusable emailed token (app/services/email_tokens.py). */
+export const BROKEN_LINK_DETAIL = 'This link is invalid or has expired. Ask for a new one.';
+
 /** Token from an emailed link's fragment (`#token=…`), or null. */
 export function tokenFromHash(hash: string): string | null {
   const token = new URLSearchParams(hash.replace(/^#/, '')).get('token');

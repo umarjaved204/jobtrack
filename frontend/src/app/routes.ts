@@ -50,7 +50,7 @@ export function createRoutes({ queryClient }: { queryClient: QueryClient }): Rou
             },
           ],
         },
-        // Links from emails: open signed in or not, in any browser (no guard).
+        // Email flows: open signed in or not, and links in any browser (no guard).
         {
           lazy: async () => ({
             Component: (await import('@/features/auth/auth-layout')).AuthLayout,
@@ -60,6 +60,19 @@ export function createRoutes({ queryClient }: { queryClient: QueryClient }): Rou
               path: 'verify-email',
               lazy: async () => ({
                 Component: (await import('@/features/auth/verify-email-page')).VerifyEmailPage,
+              }),
+            },
+            {
+              path: 'forgot-password',
+              lazy: async () => ({
+                Component: (await import('@/features/auth/forgot-password-page'))
+                  .ForgotPasswordPage,
+              }),
+            },
+            {
+              path: 'reset-password',
+              lazy: async () => ({
+                Component: (await import('@/features/auth/reset-password-page')).ResetPasswordPage,
               }),
             },
           ],

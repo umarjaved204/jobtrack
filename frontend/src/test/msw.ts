@@ -32,7 +32,11 @@ const anonymousRefresh = () =>
  * Network for every test. Default: an anonymous visitor (no refresh cookie). Unhandled
  * requests fail the test (see setup.ts), so no test silently talks to nothing.
  */
-export const server = setupServer(http.post('/api/v1/auth/refresh', anonymousRefresh));
+export const server = setupServer(
+  http.post('/api/v1/auth/refresh', anonymousRefresh),
+  // The sign-in form asks whether to offer "Forgot your password?".
+  http.get('/api/v1/auth/config', () => HttpResponse.json({ email_delivery: true })),
+);
 
 /**
  * A stateful fake of the backend's auth + profile endpoints: signing in sets the
@@ -53,6 +57,7 @@ export function mockAuthBackend({
   user = testUser,
   emailDelivery = true,
   verifyTokens = [],
+  resetTokens = [],
 }: {
   signedIn?: boolean;
   user?: User;
@@ -60,6 +65,8 @@ export function mockAuthBackend({
   emailDelivery?: boolean;
   /** Unspent verification tokens (as if emailed); each works once. */
   verifyTokens?: string[];
+  /** Unspent password-reset tokens (as if emailed); each works once. */
+  resetTokens?: string[];
 } = {}) {
   const state = {
     signedIn,
@@ -68,6 +75,10 @@ export function mockAuthBackend({
     emailDelivery,
     verifyTokens: new Set(verifyTokens),
     resends: 0,
+    resetTokens: new Set(resetTokens),
+    /** Addresses that asked for a reset link (known or not: the answer is the same). */
+    resetRequests: [] as string[],
+    password: TEST_PASSWORD,
   };
 
   server.use(
@@ -109,6 +120,43 @@ export function mockAuthBackend({
       state.resends += 1;
       return HttpResponse.json(null, { status: 202 });
     }),
+    http.post('/api/v1/auth/password-reset', async ({ request }) => {
+      state.calls.push('password-reset');
+      if (!state.emailDelivery) {
+        return HttpResponse.json(
+          { detail: 'Email isn’t available on this server' },
+          { status: 503 },
+        );
+      }
+      const { email } = (await request.json()) as { email: string };
+      state.resetRequests.push(email.toLowerCase());
+      return HttpResponse.json(null, { status: 202 });
+    }),
+    http.post('/api/v1/auth/password-reset/confirm', async ({ request }) => {
+      state.calls.push('password-reset-confirm');
+      const { token, password } = (await request.json()) as { token: string; password: string };
+      if (password.length < 8) {
+        return HttpResponse.json(
+          {
+            detail: [
+              {
+                type: 'string_too_short',
+                loc: ['body', 'password'],
+                msg: 'String should have at least 8 characters',
+              },
+            ],
+          },
+          { status: 422 },
+        );
+      }
+      if (!state.resetTokens.delete(token)) {
+        return HttpResponse.json({ detail: INVALID_LINK_DETAIL }, { status: 400 });
+      }
+      state.password = password;
+      state.signedIn = false; // every session revoked, this browser's cookie cleared
+      state.user.email_verified_at ??= new Date().toISOString();
+      return new HttpResponse(null, { status: 204 });
+    }),
     http.get('/api/v1/users/me', ({ request }) => {
       state.calls.push('get-me');
       return requireBearer(request) ?? HttpResponse.json(state.user);
@@ -122,7 +170,7 @@ export function mockAuthBackend({
     http.post('/api/v1/auth/login', async ({ request }) => {
       state.calls.push('login');
       const body = (await request.json()) as { email: string; password: string };
-      if (body.email !== state.user.email || body.password !== TEST_PASSWORD) {
+      if (body.email !== state.user.email || body.password !== state.password) {
         return HttpResponse.json({ detail: 'Incorrect email or password' }, { status: 401 });
       }
       state.signedIn = true;

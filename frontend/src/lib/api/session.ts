@@ -29,9 +29,17 @@ export const RACE_RETRY_DELAY_MS = 400;
 /** Refresh this long before the access token expires (capped at 1/4 of its lifetime). */
 export const MAX_REFRESH_MARGIN_MS = 60_000;
 
-/** `deleted`: the account itself is gone (DELETE /users/me). */
-export type SignOutReason = 'logout' | 'expired' | 'deleted';
-const SIGN_OUT_REASONS: readonly SignOutReason[] = ['logout', 'expired', 'deleted'];
+/**
+ * `deleted`: the account itself is gone (DELETE /users/me). `password-reset`: a reset
+ * revoked every session (POST /auth/password-reset/confirm), so every tab signs out.
+ */
+export type SignOutReason = 'logout' | 'expired' | 'deleted' | 'password-reset';
+const SIGN_OUT_REASONS: readonly SignOutReason[] = [
+  'logout',
+  'expired',
+  'deleted',
+  'password-reset',
+];
 type SignOutListener = (reason: SignOutReason) => void;
 type AuthMessage = { type: 'signed-out'; reason: SignOutReason };
 

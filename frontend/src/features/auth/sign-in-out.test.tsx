@@ -71,13 +71,14 @@ describe('signOut', () => {
     expect(app.location()).toBe('/login');
     expect(backend.calls).toContain('logout');
     expect(session.getAccessToken()).toBeNull();
-    // Only the fresh "anonymous" session lookup made by /login's guard remains.
+    // Only what /login loads again remains: the fresh "anonymous" session lookup and the
+    // public server config (no user data in either).
     expect(
       app.queryClient
         .getQueryCache()
         .getAll()
         .map((q) => q.queryKey),
-    ).toEqual([['session']]);
+    ).toEqual([['session'], ['auth-config']]);
     expect(app.queryClient.getQueryData(['session'])).toBeNull();
   });
 

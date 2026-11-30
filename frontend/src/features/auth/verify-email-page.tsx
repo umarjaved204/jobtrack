@@ -11,9 +11,7 @@ import { isApiError } from '@/lib/api/errors';
 import { markEmailVerified, sessionQueryOptions, verifyEmail } from './api';
 import { AuthPageHeader } from './auth-page-parts';
 import { useCurrentUser, useEmailDelivery, useResendVerification } from './hooks';
-import { resendErrorMessage, tokenFromHash, waitPhrase } from './verification';
-
-const BROKEN_LINK = 'This link is invalid or has expired. Ask for a new one.';
+import { BROKEN_LINK_DETAIL, resendErrorMessage, tokenFromHash, waitPhrase } from './verification';
 
 /**
  * Where the emailed verification link lands (`/verify-email#token=…`). The token is in the
@@ -64,7 +62,7 @@ function VerifyEmailPage() {
           shouldn't send a Referer anywhere either. React hoists it into <head>. */}
       <meta name="referrer" content="no-referrer" />
       {!token ? (
-        <BrokenLink detail={BROKEN_LINK} />
+        <BrokenLink detail={BROKEN_LINK_DETAIL} />
       ) : verify.isSuccess ? (
         <Confirmed />
       ) : verify.isError ? (
