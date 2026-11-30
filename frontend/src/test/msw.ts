@@ -12,6 +12,8 @@ export const testUser: User = {
   theme: 'system',
   accent: 'vermilion',
   created_at: '2026-10-02T08:15:00Z',
+  // Confirmed, so the "confirm your email" banner stays out of unrelated tests.
+  email_verified_at: '2026-10-02T08:20:00Z',
 };
 
 export const TEST_PASSWORD = 'correct horse battery';
@@ -36,13 +38,81 @@ export const server = setupServer(http.post('/api/v1/auth/refresh', anonymousRef
  * A stateful fake of the backend's auth + profile endpoints: signing in sets the
  * "cookie", logging out clears it, PATCH /users/me requires a bearer token.
  */
+/** The server's message for any unusable emailed token (app/services/email_tokens.py). */
+export const INVALID_LINK_DETAIL = 'This link is invalid or has expired. Ask for a new one.';
+/** Resends allowed per user per hour (RATE_LIMIT_VERIFY_RESEND_PER_USER). */
+export const RESEND_LIMIT = 3;
+
+const requireBearer = (request: Request) =>
+  request.headers.get('Authorization')?.startsWith('Bearer ')
+    ? null
+    : HttpResponse.json({ detail: 'Not authenticated' }, { status: 401 });
+
 export function mockAuthBackend({
   signedIn = false,
   user = testUser,
-}: { signedIn?: boolean; user?: User } = {}) {
-  const state = { signedIn, user: { ...user }, calls: [] as string[] };
+  emailDelivery = true,
+  verifyTokens = [],
+}: {
+  signedIn?: boolean;
+  user?: User;
+  /** GET /auth/config's `email_delivery`. */
+  emailDelivery?: boolean;
+  /** Unspent verification tokens (as if emailed); each works once. */
+  verifyTokens?: string[];
+} = {}) {
+  const state = {
+    signedIn,
+    user: { ...user },
+    calls: [] as string[],
+    emailDelivery,
+    verifyTokens: new Set(verifyTokens),
+    resends: 0,
+  };
 
   server.use(
+    http.get('/api/v1/auth/config', () => {
+      state.calls.push('config');
+      return HttpResponse.json({ email_delivery: state.emailDelivery });
+    }),
+    http.post('/api/v1/auth/verify-email', async ({ request }) => {
+      state.calls.push('verify-email');
+      const { token } = (await request.json()) as { token: string };
+      if (!state.verifyTokens.delete(token)) {
+        return HttpResponse.json({ detail: INVALID_LINK_DETAIL }, { status: 400 });
+      }
+      state.user.email_verified_at ??= new Date().toISOString();
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post('/api/v1/auth/verify-email/resend', ({ request }) => {
+      state.calls.push('resend');
+      const unauthorized = requireBearer(request);
+      if (unauthorized) return unauthorized;
+      if (!state.emailDelivery) {
+        return HttpResponse.json(
+          { detail: 'Email isn’t available on this server' },
+          { status: 503 },
+        );
+      }
+      if (state.user.email_verified_at) {
+        return HttpResponse.json(
+          { detail: 'Your email address is already confirmed' },
+          { status: 409 },
+        );
+      }
+      if (state.resends >= RESEND_LIMIT) {
+        return HttpResponse.json(
+          { detail: 'Too many attempts, please try again later' },
+          { status: 429, headers: { 'Retry-After': '1500' } },
+        );
+      }
+      state.resends += 1;
+      return HttpResponse.json(null, { status: 202 });
+    }),
+    http.get('/api/v1/users/me', ({ request }) => {
+      state.calls.push('get-me');
+      return requireBearer(request) ?? HttpResponse.json(state.user);
+    }),
     http.post('/api/v1/auth/refresh', () => {
       state.calls.push('refresh');
       return state.signedIn

@@ -10,6 +10,14 @@ export type User = {
   /** Palette colour name, validated server-side against ^[a-z][a-z-]{0,19}$. */
   accent: string;
   created_at: string;
+  /** When the address was confirmed; null until then (verification never blocks the app). */
+  email_verified_at: string | null;
+};
+
+/** `AuthConfig` (GET /auth/config): what this server can offer before anyone signs in. */
+export type AuthConfig = {
+  /** False when the server sends no email: no resend, no password reset. */
+  email_delivery: boolean;
 };
 
 /** `AuthResponse`: body of POST /auth/register, /auth/login and /auth/refresh. */

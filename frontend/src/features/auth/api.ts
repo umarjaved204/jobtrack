@@ -4,7 +4,7 @@ import { api } from '@/lib/api/client';
 import { session } from '@/lib/api/session';
 import { accentColors, type AccentColor } from '@/lib/palette';
 import { setAccent, setTheme } from '@/lib/theme';
-import type { AuthResponse, User } from '@/types/auth';
+import type { AuthConfig, AuthResponse, User } from '@/types/auth';
 
 export type Credentials = { email: string; password: string };
 export type Registration = Credentials & { full_name: string };
@@ -80,6 +80,37 @@ export async function signOut() {
 export async function deleteAccount() {
   await api.delete('/users/me');
   session.end('deleted');
+}
+
+/** What this server offers (email or not). Public, and fixed for the server's lifetime. */
+export const authConfigQueryOptions = queryOptions({
+  queryKey: ['auth-config'],
+  queryFn: () => api.get<AuthConfig>('/auth/config'),
+  staleTime: Infinity,
+  gcTime: Infinity,
+});
+
+/**
+ * The account as the server has it now. Only the banner reads it, to notice a confirmation
+ * made in another tab or browser (the session copy never refetches).
+ */
+export const accountQueryKey = ['account'] as const;
+export const fetchAccount = () => api.get<User>('/users/me');
+
+/** POST only: opening the emailed link never spends the token (ADR 0002). */
+export function verifyEmail(token: string) {
+  return api.post('/auth/verify-email', { token });
+}
+
+export function resendVerificationEmail() {
+  return api.post('/auth/verify-email/resend');
+}
+
+/** Mark the signed-in user (if any) as confirmed, without another round trip. */
+export function markEmailVerified(queryClient: QueryClient, at: string = new Date().toISOString()) {
+  queryClient.setQueryData<User | null>(sessionQueryKey, (user) =>
+    user && !user.email_verified_at ? { ...user, email_verified_at: at } : user,
+  );
 }
 
 export function updateProfile(patch: Partial<Pick<User, 'full_name' | 'theme' | 'accent'>>) {

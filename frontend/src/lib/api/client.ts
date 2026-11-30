@@ -18,8 +18,12 @@ type SessionLike = Pick<SessionManager, 'getAccessToken' | 'needsRefresh' | 'ref
  * Auth endpoints never carry the access token and never trigger refresh-and-retry:
  * a 401 from /auth/login is "wrong password", from /auth/refresh "no session", not
  * "token expired". Callers handle those responses themselves.
+ * The exception is "resend the verification email": it acts for the signed-in user, so it
+ * is an ordinary authenticated request.
  */
-const isAuthEndpoint = (path: string) => path.startsWith('/auth/');
+const AUTHENTICATED_AUTH_PATHS: ReadonlySet<string> = new Set(['/auth/verify-email/resend']);
+const isAuthEndpoint = (path: string) =>
+  path.startsWith('/auth/') && !AUTHENTICATED_AUTH_PATHS.has(path);
 
 /**
  * JSON fetch wrapper for /api/v1. Adds the bearer token, refreshes it when it is about to

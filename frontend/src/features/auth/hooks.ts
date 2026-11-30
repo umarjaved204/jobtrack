@@ -1,12 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { isApiError } from '@/lib/api/errors';
 import type { AccentColor } from '@/lib/palette';
 import { type Theme, useTheme } from '@/lib/theme';
 import type { User } from '@/types/auth';
 
 import {
+  authConfigQueryOptions,
   type Credentials,
+  markEmailVerified,
   type Registration,
+  resendVerificationEmail,
   sessionQueryKey,
   sessionQueryOptions,
   signIn,
@@ -31,6 +35,22 @@ export function useSignUp() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (registration: Registration) => signUp(queryClient, registration),
+  });
+}
+
+/** Whether this server sends email; undefined while unknown (treat as "don't offer it"). */
+export function useEmailDelivery(): boolean | undefined {
+  return useQuery(authConfigQueryOptions).data?.email_delivery;
+}
+
+/** "Send a new link". A 409 means the address was confirmed meanwhile (another tab). */
+export function useResendVerification() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: resendVerificationEmail,
+    onError: (error) => {
+      if (isApiError(error) && error.status === 409) markEmailVerified(queryClient);
+    },
   });
 }
 

@@ -128,23 +128,44 @@ describe('api client: authenticated requests', () => {
 });
 
 describe('api client: auth endpoints', () => {
-  it.each(['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'])(
-    '%s: no bearer token and no refresh-and-retry on 401',
-    async (path) => {
-      const fetch = vi.fn().mockResolvedValue(json(401, { detail: 'Incorrect email or password' }));
-      const session = fakeSession();
+  it.each([
+    '/auth/login',
+    '/auth/register',
+    '/auth/refresh',
+    '/auth/logout',
+    '/auth/verify-email',
+    '/auth/password-reset',
+    '/auth/password-reset/confirm',
+  ])('%s: no bearer token and no refresh-and-retry on 401', async (path) => {
+    const fetch = vi.fn().mockResolvedValue(json(401, { detail: 'Incorrect email or password' }));
+    const session = fakeSession();
 
-      const error = await createApiClient({ session, fetch })
-        .post(path, { email: 'sam@example.com', password: 'wrong' })
-        .catch((e: unknown) => e);
+    const error = await createApiClient({ session, fetch })
+      .post(path, { email: 'sam@example.com', password: 'wrong' })
+      .catch((e: unknown) => e);
 
-      expect(error).toMatchObject({ status: 401, detail: 'Incorrect email or password' });
-      expect(authHeader(fetch, 0)['Authorization']).toBeUndefined();
-      expect(fetch).toHaveBeenCalledTimes(1);
-      expect(session.refresh).not.toHaveBeenCalled();
-      expect(session.end).not.toHaveBeenCalled();
-    },
-  );
+    expect(error).toMatchObject({ status: 401, detail: 'Incorrect email or password' });
+    expect(authHeader(fetch, 0)['Authorization']).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(session.refresh).not.toHaveBeenCalled();
+    expect(session.end).not.toHaveBeenCalled();
+  });
+});
+
+describe('api client: resending the verification email', () => {
+  it('is an authenticated request: bearer token, refreshed and retried once on a 401', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(json(401, { detail: 'Not authenticated' }))
+      .mockResolvedValueOnce(json(202, null)); // FastAPI sends `null` for an empty 202
+    const session = fakeSession('at-1');
+
+    await createApiClient({ session, fetch }).post('/auth/verify-email/resend');
+
+    expect(authHeader(fetch, 0)['Authorization']).toBe('Bearer at-1');
+    expect(authHeader(fetch, 1)['Authorization']).toBe('Bearer at-2');
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('api client: responses', () => {

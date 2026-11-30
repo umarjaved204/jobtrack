@@ -50,6 +50,20 @@ export function createRoutes({ queryClient }: { queryClient: QueryClient }): Rou
             },
           ],
         },
+        // Links from emails: open signed in or not, in any browser (no guard).
+        {
+          lazy: async () => ({
+            Component: (await import('@/features/auth/auth-layout')).AuthLayout,
+          }),
+          children: [
+            {
+              path: 'verify-email',
+              lazy: async () => ({
+                Component: (await import('@/features/auth/verify-email-page')).VerifyEmailPage,
+              }),
+            },
+          ],
+        },
         // ---------------------------------------------------------- app (signed in)
         {
           // Lazy: menus, drawer and motion stay out of the public pages' bundle. The chunk
