@@ -5,3 +5,5 @@
 export const API_PORT = Number(process.env.E2E_API_PORT ?? 8001);
 export const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 4173);
 export const BASE_URL = `http://localhost:${WEB_PORT}`;
+/** Mailpit's web/API port (docker-compose `mailpit`; a service container in CI). */
+export const MAILPIT_URL = process.env.E2E_MAILPIT_URL ?? 'http://localhost:8025';
