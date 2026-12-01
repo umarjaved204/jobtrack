@@ -84,6 +84,20 @@ API call       ──► Authorization: Bearer <access_token>
 
 Re-presenting a rotated token after a 10 s grace window revokes that login's token family only.
 
+**Email verification and password reset** (Phase 12; decisions in ADR 0002) use single-use
+tokens sent in a link's `#fragment` and spent only by POST:
+
+```
+sign-up ──► verification email ──► /verify-email#token=… ──► POST /auth/verify-email (on load)
+"Forgot your password?" ──► POST /auth/password-reset {email} ──► 202 for any address
+   └─► reset email (known address only) ──► /reset-password#token=…
+       ──► POST /auth/password-reset/confirm {token, password}  (only on submit)
+       ──► every refresh token revoked; every tab signed out; sign in with the new password
+```
+
+Verification never blocks the app (a banner asks until it's done). `EMAIL_DELIVERY=disabled`
+(the deployed demo) sends nothing, and `GET /auth/config` tells the UI to hide what needs email.
+
 ## Applications page (frontend)
 
 - **Server state**: TanStack Query, keys in `features/applications/api.ts`. The board
@@ -430,14 +444,16 @@ the slow ones exist for what only a real browser or a real container shows.
 |---|---|---|---|
 | Backend (pytest, `backend/tests/`) | real Postgres (`jobtrack_test`), one rolled-back transaction per test; migrations up, down and up once per run | services, API contracts, ownership (404 not 403), races on real connections, scoring and calibration constants | anything in the browser |
 | Frontend (Vitest + RTL, jsdom) | the real routes, guards and query client; MSW stands in for the API with fakes that follow its rules (`src/test/fake-applications.ts`) | components, pages, forms, the data layer, keyboard paths, token contrast | layout (no geometry: drags, collisions), Web Workers, real headers |
-| End to end (Playwright, `frontend/e2e/`) | Chromium against `vite build` + `vite preview` (COOP/COEP) and the real API on a fresh `jobtrack_e2e` | real pointer and keyboard drags; a session restored from the httpOnly cookie; the match in a cross-origin isolated page: model from our origin, worker, saved score | touch, other browsers, phone performance |
+| End to end (Playwright, `frontend/e2e/`) | Chromium against `vite build` + `vite preview` (COOP/COEP) and the real API on a fresh `jobtrack_e2e`, sending real email to Mailpit | real pointer and keyboard drags; a session restored from the httpOnly cookie; the match in a cross-origin isolated page: model from our origin, worker, saved score; verification and reset links opened from real emails | touch, other browsers, phone performance, delivery by a real provider |
 | Images (`.github/scripts/docker-smoke.sh`) | the built backend and nginx images | the backend migrates and connects; nginx sends COOP/COEP, falls back to `index.html`, serves the model and 404s missing model files | the hosted platforms (Vercel, Render, Neon) |
 
 **End-to-end set-up.** `playwright.config.ts` starts two servers. The API is
 `backend/scripts/e2e_server.py`: it drops and recreates `jobtrack_e2e` (it refuses any
 database not named `*_e2e`, and `ENVIRONMENT=production`), runs `alembic upgrade head`, and
 serves on 8001 with the auth rate limit and the sign-up DNS check off (retries would trip
-the one; the tests mustn't depend on real DNS; both have backend tests). It is never reused,
+the one; the tests mustn't depend on real DNS; both have backend tests), and email sent
+over SMTP to Mailpit (`docker compose up -d mailpit`; a service container in CI) with links
+to the preview server. It is never reused,
 so every run starts from an empty database. The app is the production build on 4173,
 proxying `/api` to it. Test data goes through the API in the browser context
 (`e2e/support/api.ts`), so the refresh cookie lands in the browser as it would for a user.
@@ -452,6 +468,11 @@ Every test fails on an uncaught page error (`e2e/support/fixtures.ts`).
   in validation), so the assertion is the band and a 65-100 range, never an exact score.
   Every request the context makes, the worker's included, must be same-origin, and the
   console must stay free of errors (COEP blocks are logged there).
+- Email: one combined flow reads real messages through Mailpit's API
+  (`e2e/support/mailpit.ts`, by exact recipient and subject; the inbox is cleared first):
+  verify, then reset; the old password fails, each link works once (reopened in a fresh tab,
+  as from an email client: a fragment-only change doesn't reload the page), sessions from
+  before the reset end, and an unknown address gets the same response and no email.
 
 **Timeouts.** Vitest allows 30 s per test: the first test in a file that mounts the app
 compiles the lazy route chunks (up to ~6 s, ~40% more with coverage). Playwright allows 60

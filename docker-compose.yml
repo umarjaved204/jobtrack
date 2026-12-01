@@ -46,6 +46,8 @@ services:
       # Outgoing email goes to Mailpit (smtp) unless EMAIL_DELIVERY=disabled.
       EMAIL_DELIVERY: ${EMAIL_DELIVERY:-smtp}
       SMTP_HOST: mailpit
+      # Emailed links open the frontend service on the host.
+      PUBLIC_APP_URL: http://localhost:${FRONTEND_PORT:-5173}
       SMTP_PORT: 1025
       # File events don't cross the Windows/macOS -> Linux VM bind-mount boundary reliably.
       WATCHFILES_FORCE_POLLING: 'true'

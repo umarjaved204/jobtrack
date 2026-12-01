@@ -68,10 +68,11 @@ zero-spend constraint.
 
 ## Data model
 ```
-users(id, email UNIQUE lowercased, password_hash, full_name, theme, accent, created_at)
+users(id, email UNIQUE lowercased, password_hash, full_name, theme, accent, email_verified_at NULL, created_at)
   theme enum: light, dark, system (default system)
   accent: palette colour *name* matching ^[a-z][a-z-]{0,19}$ (default "vermilion"); NOT an enum yet
 refresh_tokens(id, user_id, token_hash UNIQUE, expires_at, revoked_at, created_at)
+email_tokens(id, user_id, purpose enum: verify_email | password_reset, token_hash UNIQUE, expires_at, used_at, created_at)
 resume_versions(id, user_id, label, content_text, is_default, archived_at, created_at, updated_at)
   one default per user (partial unique idx); CHECK archived_at IS NULL OR NOT is_default
 applications(id, user_id, company, role_title, location, work_mode, job_url,
@@ -102,7 +103,9 @@ match_results(id, user_id, resume_version_id, application_id NULL, jd_text, scor
 
 ## REST API (`/api/v1`)
 ```
-AUTH      POST /auth/register|login|refresh|logout
+AUTH      POST /auth/register|login|refresh|logout; GET /auth/config
+          POST /auth/verify-email {token}; POST /auth/verify-email/resend (signed in)
+          POST /auth/password-reset {email} (202 for any address); POST /auth/password-reset/confirm {token, password}
 USER      GET/PATCH/DELETE /users/me
 APPS      GET /applications (?q &status[] &source[] &tag[] &from &to &sort &page &page_size)
           POST /applications; GET/PATCH/DELETE /applications/{id}
@@ -184,7 +187,8 @@ jobtrack/
     85 → 71 (client-rendered, heavier page): prerender it in Phase 13
 11. Tests and CI (done; branch `phase-11-tests-ci`; docs/architecture.md "Testing"):
     Playwright flows (pipeline, match), coverage floors, e2e and docker CI jobs
-12. Email verification + password reset (scope in ADR 0002 "Planned"; provider chosen then)
+12. Email verification + password reset (done; branch `phase-12-email-flows`; ADR 0002 "Email
+    verification and password reset"): no provider on deploy (option C), proven with Mailpit + e2e
 13. Deploy, demo seed script, README with screenshots, architecture diagram, GIF, "what I learned"
 
 ## Local dev notes
@@ -272,7 +276,8 @@ jobtrack/
   502/503/504 = "can't reach JobTrack"). Never call `fetch` directly for `/api`.
 - Session: `session` (`src/lib/api/session.ts`) holds the access token in memory only. Design and
   the cross-tab/Web Locks reasoning: ADR 0002 "Client implementation". Don't add refresh-and-retry
-  to `/auth/*`, and never put tokens in storage.
+  to `/auth/*` (one exception: `/auth/verify-email/resend` is an ordinary authenticated call,
+  `AUTHENTICATED_AUTH_PATHS` in client.ts), and never put tokens in storage.
 - Server state: TanStack Query. The signed-in user is the `['session']` query
   (`sessionQueryOptions`); route loaders (`createAuthGuards`) gate pages. `createRoutes({queryClient})`
   is a factory. Sign-out (any source) clears the whole query cache via `installSignOutHandler`.
@@ -283,7 +288,7 @@ jobtrack/
   the button). Autocomplete attributes on every credential field.
 - Tests: MSW v3 is the network (`src/test/msw.ts`; `http`/`HttpResponse` from `msw/http`,
   `onUnhandledFrame: 'error'`, so unhandled requests fail). `mockAuthBackend({signedIn})` is a
-  stateful fake of auth + `PATCH /users/me`. `renderApp(path)` mounts the real routes/guards;
+  stateful fake of auth + `GET/PATCH /users/me` (options for the email flows, see Phase 12). `renderApp(path)` mounts the real routes/guards;
   `findPageHeading(name)` waits for the fade-in. Setup resets the session, theme and localStorage
   after each test. Use `vi.fn<typeof fetch>()`-style typed fakes; `createSessionManager(deps)` takes
   injectable fetch/locks/channel/clock for unit tests.
@@ -511,3 +516,24 @@ jobtrack/
 - CI jobs: backend, frontend, e2e (report + traces uploaded on failure, 7 days), docker
   (`.github/scripts/docker-smoke.sh`, also runnable locally). The match model is cached by
   `model-manifest.json`'s hash in every job that builds the frontend.
+
+## Conventions (established in Phase 12, email flows)
+- Email code: `app/core/email.py` (senders: SMTP, disabled; `deliver()` for background sends),
+  `services/email_tokens.py` (issue/spend), `verification.py`, `password_reset.py`. Build the
+  email in the request, send it with `BackgroundTasks` after the response. Never log a
+  recipient, a body or a link; there is no console sender on purpose.
+- Tokens: spend them only in POST handlers, and commit the spend together with what it allows.
+  Links put the token in the `#fragment`; pages read it once (`tokenFromHash`), strip it with
+  React Router's `navigate(…, { replace: true })` and render `<meta name="referrer"
+  content="no-referrer">`. Effects that POST once guard with a ref (StrictMode runs them twice;
+  `renderApp(path, { strict: true })` tests that).
+- Anything that needs email checks `GET /auth/config` (`useEmailDelivery()`: undefined while
+  loading counts as "no"). Confirmed users never request it.
+- Backend tests: `fake_email` (autouse) records sends and any real SMTP connection fails the
+  test. Frontend: `testUser` is confirmed by default; `mockAuthBackend` takes `emailDelivery`,
+  `verifyTokens`, `resetTokens` and exposes `resends`, `resetRequests`, `password`.
+- E2E: the API sends to Mailpit (`docker compose up -d db mailpit` before `pnpm e2e`); read
+  mail with `e2e/support/mailpit.ts` (exact recipient + subject, `clearInbox` first). Reopen
+  an emailed link in a new tab: a fragment-only URL change doesn't reload the page.
+- Reset sign-out uses the `password-reset` sign-out reason: it reaches other tabs even from a
+  tab without a session, and `/login?reason=password-reset` explains it.

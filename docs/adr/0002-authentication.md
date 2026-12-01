@@ -1,6 +1,6 @@
 # ADR 0002: Authentication with short-lived JWTs and rotating refresh cookies
 
-- **Status:** Accepted (revised after the Phase 2 review: per-family reuse detection with a grace window; client implementation added in Phase 5)
+- **Status:** Accepted (revised after the Phase 2 review: per-family reuse detection with a grace window; client implementation added in Phase 5; email verification and password reset added in Phase 12)
 - **Date:** 2026-11-16
 
 ## Context
@@ -120,6 +120,8 @@ is only an extra or a skipped (then retried) call, never a security issue.
 - Login shows **one** message for unknown email and wrong password, matching the backend's
   anti-enumeration rule. `429` shows the wait from `Retry-After` and disables the submit button
   until it ends.
+- The email pages (`/verify-email`, `/forgot-password`, `/reset-password`) have no guard:
+  emailed links open signed in or not, in any browser. See the Phase 12 section below.
 
 ## Consequences
 
@@ -127,6 +129,9 @@ is only an extra or a skipped (then retried) call, never a security issue.
 - Logging out of one device doesn't invalidate access tokens already issued elsewhere;
   they expire within 15 minutes.
 - Revoked/expired `refresh_tokens` rows accumulate; a periodic cleanup can be added later.
+  So do spent and expired `email_tokens` rows (Phase 12).
+- A password reset revokes every refresh token, but access tokens already issued stay valid
+  until they expire (15 minutes at most), as after a logout.
 - Enums (e.g. `theme`) are VARCHAR + CHECK constraints generated from the Python `StrEnum`
   (the single source of truth). **Alembic autogenerate does not detect CHECK-constraint
   changes**, so adding an enum value needs a hand-written migration (drop + recreate the
@@ -138,23 +143,94 @@ is only an extra or a skipped (then retried) call, never a security issue.
 |---|---|---|
 | Login/register rate limiting | Done (verify client IP before the public deploy) | Backend limiter in Phase 3 (in-process; fine for one Render instance). UI handling of `429` (Retry-After countdown) in Phase 5 |
 | Cross-tab refresh coordination | Done (Phase 5) | Web Locks + in-tab sharing, retry-once fallback; see *Client implementation* |
-| Email verification + password reset | **Planned: Phase 12** (before deploy) | See *Planned: email verification and password reset* below |
+| Email verification + password reset | Done (Phase 12) | See *Email verification and password reset (Phase 12)* below. The deployed demo sends no email (option C) |
 | Email domain check at sign-up (MX) | Done | `app/core/email_domain.py`: register only, rejects only DNS-confirmed undeliverable domains (NXDOMAIN, no MX/A/AAAA, null MX, SPF `-all`), fails open on timeouts and resolver errors, 3 s cached resolver, faked DNS in tests |
 | Machine-readable auth error codes | Optional | Would remove the client's match on two `detail` strings (see *Coupling*) |
 
-## Planned: email verification and password reset (Phase 12)
+## Email verification and password reset (Phase 12)
 
-Agreed scope, recorded here so the design is fixed before the phase starts. The email
-provider is chosen in that phase.
+The scope was fixed before the phase (tokens hashed and single-use, rate-limited endpoints,
+no account enumeration, a reset signs out every device, non-blocking verification, no email
+for demo accounts). These are the decisions made while building it.
 
-- **Tokens:** random, single-use, short expiry; only `sha256(token)` is stored (same pattern
-  as refresh tokens). Separate purposes (verify email, reset password) never accept each
-  other's tokens.
-- **Endpoints are rate-limited** like login/register.
-- **Reset request never reveals whether an account exists:** the same response and similar
-  timing for known and unknown emails.
-- **A successful reset revokes all of the user's refresh-token families**, signing out every
-  device. The user signs in again with the new password.
-- **Verification is non-blocking:** the app works before verifying; a banner asks the user to
-  verify (with resend, rate-limited).
-- **No emails for seed/demo accounts.**
+### Tokens and links
+
+| Piece | Choice | Why |
+|---|---|---|
+| Table | `email_tokens(user_id, purpose, token_hash UNIQUE, expires_at, used_at)`, `purpose` = `verify_email` or `password_reset` | One mechanism for both; a token never works for the other purpose |
+| Token | Random 256-bit, only `sha256` stored (as for refresh tokens) | A database leak can't be replayed |
+| Lifetime | Verify 24 h (`EMAIL_VERIFY_TOKEN_HOURS`), reset 30 min (`EMAIL_RESET_TOKEN_MINUTES`) | A reset link grants the account, so it's short-lived |
+| Latest link wins | Issuing a token spends the user's unused ones of the same purpose | Only the newest email works; an old one in a forwarded thread is dead |
+| Spending | `SELECT … FOR UPDATE`, then `used_at` set in the **same commit** as what it allows | Two submits can't both win; if the password update fails, the link still works |
+| Link | `{PUBLIC_APP_URL}/verify-email#token=…` (and `/reset-password`); `PUBLIC_APP_URL` must be `https://` in production | The **fragment** never reaches a server (no access logs, no `Referer`) |
+
+**Spent only by POST.** Opening a link is a GET of the SPA page, which spends nothing; the
+page reads the token, removes it from the address bar (React Router's `replace`, which calls
+`history.replaceState`) and sets `<meta name="referrer" content="no-referrer">`. Mail scanners
+and link prefetchers GET links, so they can't use a token up:
+
+- The **reset** page sends the token only together with the new password, so even a scanner
+  that runs JavaScript spends nothing.
+- The **verify** page POSTs on load. Scanners rarely run JavaScript, and the worst case is a
+  scanner of the recipient's own mailbox confirming the address, which is the truth. A
+  "Confirm" button would cost every user a click for that. Accepted.
+
+### Endpoints
+
+| Endpoint | Answer | Notes |
+|---|---|---|
+| `GET /auth/config` | `{email_delivery}` | Public; the sign-in pages need it before anyone signs in |
+| `POST /auth/verify-email {token}` | `204`; `400` for any unusable token (one message) | No session needed: the link may open in another browser. Rate-limited per IP |
+| `POST /auth/verify-email/resend` | `202`; `409` already confirmed; `503` no email | Needs a session (the client's one `/auth/*` call that sends the bearer token). 3 per user per hour |
+| `POST /auth/password-reset {email}` | `202` for **any** address; `503` no email | Per IP, and 3 per target address per hour, counted for unknown addresses too (a `429` reveals nothing either) |
+| `POST /auth/password-reset/confirm {token, password}` | `204`; `400` unusable token | Per IP. Clears this browser's refresh cookie |
+
+**No account enumeration on reset requests.** Same status and body for every address; only
+a known one gets an email. The remaining difference is issuing one token row for a known
+address, a few milliseconds: below network jitter, and the per-IP and per-address limits cap
+how often anyone can sample it. Doing the work in a background task with its own session
+would remove it, at the cost of test isolation (tests run in one rolled-back transaction).
+Accepted; revisit if the reset endpoint ever sees abuse.
+
+**A successful reset**, in one commit: spends the token, sets the new hash, revokes every
+refresh-token family (every device), and marks the address confirmed (the link reached the
+inbox). The client ends its session with reason `password-reset`, which signs out the other
+tabs through the existing `BroadcastChannel` even when the link opened in a fresh tab, and the
+login page says the password changed.
+
+**Verification is non-blocking.** `users.email_verified_at` is null until confirmed; the app
+works regardless. A banner under the masthead names the address, offers "Send a new link"
+and "Not now" (until the next page load), and re-checks `GET /users/me` when the tab regains
+focus, since the link usually opens in another tab.
+
+### Sending
+
+- `EMAIL_DELIVERY=smtp|disabled`. `smtp` is plain SMTP to a catcher (Mailpit locally and in
+  e2e); production refuses it with the localhost default. There is deliberately **no
+  console sender**: it would log working links.
+- Emails are built in the request and sent after the response (`BackgroundTasks`), so a slow
+  or failing mail server never delays or fails a sign-up or a reset request. Failures are
+  logged by email kind only: never the recipient, the body or the link.
+- `disabled`: nothing is sent, `GET /auth/config` says so, and the UI hides the banner,
+  resend and "Forgot your password?" (the forgot page explains why). The endpoints answer
+  `503` rather than pretending to send.
+- Seed and demo accounts are created through the service, not the endpoint, so they get no
+  email, and they're marked confirmed (no banner in the demo).
+
+### Provider for the deployed demo: none (option C)
+
+Render's free plan blocks outbound SMTP, and the zero-spend rule rules out paid email APIs and
+any free tier that keeps message content. The demo therefore runs with
+`EMAIL_DELIVERY=disabled`; both flows are proven locally with Mailpit and in CI by one
+Playwright flow against a Mailpit service container (verify, then reset: the old password
+fails, each link works once, other sessions end, an unknown address gets the same answer and
+no email). If delivery is ever turned on, add a guard so demo accounts still get no email.
+
+*Optional, timeboxed for Phase 13:* sending through the Gmail API over HTTPS. Open questions
+before trying: the OAuth app must be "In production" (refresh tokens of apps in "Testing"
+expire after 7 days), Gmail's sending limits, and what Google keeps of the messages.
+
+*Hosting note from the same discussion:* hosting stays on Vercel. If it ever moves to
+Cloudflare, first try loading the match model from the Hugging Face CDN (check it passes
+COEP/CORS) before splitting files for a Worker: Cloudflare caps a file at 25 MiB and the model
+is 32.4 MiB.
