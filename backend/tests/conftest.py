@@ -13,6 +13,7 @@ TEST_DATABASE_URL = os.environ.get(
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["ENVIRONMENT"] = "test"
 
+import smtplib  # noqa: E402
 from collections.abc import Callable, Iterator  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Any  # noqa: E402
@@ -27,10 +28,12 @@ from sqlalchemy.orm import Session  # noqa: E402
 from alembic import command  # noqa: E402
 from app.core import email_domain  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
+from app.core.email import get_email_sender  # noqa: E402
 from app.core.rate_limit import limiter  # noqa: E402
 from app.db.session import connect_args, get_db  # noqa: E402
 from app.main import create_app  # noqa: E402
 from tests.fake_dns import FakeResolver  # noqa: E402
+from tests.fake_email import FakeEmailSender  # noqa: E402
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 DEFAULT_PASSWORD = "correct-horse-battery"
@@ -90,6 +93,18 @@ def fake_dns(monkeypatch: pytest.MonkeyPatch) -> FakeResolver:
 
 
 @pytest.fixture(autouse=True)
+def fake_email(monkeypatch: pytest.MonkeyPatch) -> FakeEmailSender:
+    """Every test's API sends to a recording fake (see `client`), and any *real* SMTP
+    connection fails the test: tests never reach a mail server, Mailpit included."""
+
+    def _no_real_smtp(*_: object, **__: object) -> None:
+        raise AssertionError("Real SMTP connection attempted in a test; use `fake_email`")
+
+    monkeypatch.setattr(smtplib.SMTP, "__init__", _no_real_smtp)
+    return FakeEmailSender()
+
+
+@pytest.fixture(autouse=True)
 def _reset_rate_limiter() -> None:
     """The limiter is process-global; give every test a clean slate."""
     limiter.reset()
@@ -112,9 +127,10 @@ def db(engine: Engine) -> Iterator[Session]:
 
 
 @pytest.fixture
-def client(db: Session) -> Iterator[TestClient]:
+def client(db: Session, fake_email: FakeEmailSender) -> Iterator[TestClient]:
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_email_sender] = lambda: fake_email
     with TestClient(app) as c:
         yield c
 

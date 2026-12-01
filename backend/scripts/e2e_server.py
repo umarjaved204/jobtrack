@@ -7,6 +7,9 @@ see frontend/playwright.config.ts).
   empty. Refuses a database whose name doesn't end in `_e2e`, and ENVIRONMENT=production.
 - Turns off the auth rate limit and the sign-up DNS check: retries would trip the limit,
   and the tests must not depend on real DNS. Both have their own backend tests.
+- Sends email over SMTP to Mailpit (E2E_SMTP_HOST:E2E_SMTP_PORT, default localhost:1025),
+  with links to the app under test (E2E_PUBLIC_APP_URL, default the preview server). The
+  email flow reads them through Mailpit's API; other flows ignore their mail.
 - Serves on 127.0.0.1:E2E_API_PORT (default 8001), away from the dev stack's 8000.
 
 App modules are imported only after the environment is set: settings are read at import.
@@ -19,6 +22,7 @@ from sqlalchemy import create_engine, make_url, text
 
 DEFAULT_DATABASE_URL = "postgresql+psycopg://jobtrack:jobtrack@localhost:5432/jobtrack_e2e"
 DEFAULT_PORT = 8001
+DEFAULT_PUBLIC_APP_URL = "http://localhost:4173"
 
 
 def refusal(database_url: str, environment: str) -> str | None:
@@ -69,6 +73,10 @@ def main() -> int:
             "RATE_LIMIT_ENABLED": "false",
             "EMAIL_DOMAIN_CHECK_ENABLED": "false",
             "MATCH_EMBEDDINGS": "client",
+            "EMAIL_DELIVERY": "smtp",
+            "SMTP_HOST": os.environ.get("E2E_SMTP_HOST", "localhost"),
+            "SMTP_PORT": os.environ.get("E2E_SMTP_PORT", "1025"),
+            "PUBLIC_APP_URL": os.environ.get("E2E_PUBLIC_APP_URL", DEFAULT_PUBLIC_APP_URL),
         }
     )
     os.environ.pop("MIGRATION_DATABASE_URL", None)  # a .env value would point elsewhere

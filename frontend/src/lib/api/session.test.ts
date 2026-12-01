@@ -31,6 +31,7 @@ const authBody = (accessToken: string, expiresIn = 900): AuthResponse => ({
     theme: 'system',
     accent: 'vermilion',
     created_at: '2026-11-01T09:30:00Z',
+    email_verified_at: null,
   },
 });
 
@@ -304,19 +305,37 @@ describe('session: sign-out', () => {
     expect(onB).toHaveBeenCalledWith('logout');
   });
 
-  it('signs other tabs out when the account was deleted', () => {
+  it.each(['deleted', 'password-reset'] as const)(
+    'signs other tabs out with the reason (%s)',
+    (reason) => {
+      const hub = createChannelHub();
+      const tabA = createSessionManager(makeDeps({ channel: hub() }).deps);
+      const tabB = createSessionManager(makeDeps({ channel: hub() }).deps);
+      const onB = vi.fn();
+      tabB.onSignedOut(onB);
+      tabA.start(authBody('at-a'));
+      tabB.start(authBody('at-b'));
+
+      tabA.end(reason);
+
+      expect(tabB.getAccessToken()).toBeNull();
+      expect(onB).toHaveBeenCalledWith(reason);
+    },
+  );
+
+  it('signs other tabs out after a password reset in a tab that had no session', () => {
+    // The reset link often opens in a fresh tab; the server already revoked every session.
     const hub = createChannelHub();
-    const tabA = createSessionManager(makeDeps({ channel: hub() }).deps);
-    const tabB = createSessionManager(makeDeps({ channel: hub() }).deps);
-    const onB = vi.fn();
-    tabB.onSignedOut(onB);
-    tabA.start(authBody('at-a'));
-    tabB.start(authBody('at-b'));
+    const resetTab = createSessionManager(makeDeps({ channel: hub() }).deps);
+    const appTab = createSessionManager(makeDeps({ channel: hub() }).deps);
+    const onApp = vi.fn();
+    appTab.onSignedOut(onApp);
+    appTab.start(authBody('at-app'));
 
-    tabA.end('deleted');
+    resetTab.end('password-reset');
 
-    expect(tabB.getAccessToken()).toBeNull();
-    expect(onB).toHaveBeenCalledWith('deleted');
+    expect(appTab.getAccessToken()).toBeNull();
+    expect(onApp).toHaveBeenCalledWith('password-reset');
   });
 
   it('ignores a broadcast in a tab that was not signed in', () => {

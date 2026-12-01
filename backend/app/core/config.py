@@ -62,6 +62,27 @@ class Settings(BaseSettings):
     email_domain_check_enabled: bool = True
     email_dns_timeout_seconds: int = Field(default=3, gt=0)
 
+    # ---- Outgoing email: verification and password-reset links (app/core/email.py).
+    #   smtp:     plain SMTP to SMTP_HOST:SMTP_PORT. The defaults reach Mailpit, the local
+    #             mail catcher (`docker compose up -d mailpit`, inbox at localhost:8025).
+    #   disabled: nothing is sent and the UI hides what needs email (the deployed demo).
+    email_delivery: Literal["smtp", "disabled"] = "smtp"
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=1025, gt=0, le=65535)
+    smtp_timeout_seconds: float = Field(default=10, gt=0)
+    email_from: str = "JobTrack <no-reply@jobtrack.local>"
+    # Where emailed links point: the SPA's origin (no trailing slash).
+    public_app_url: str = "http://localhost:5173"
+    email_verify_token_hours: int = Field(default=24, gt=0)
+    # Per user, for "resend the verification email".
+    rate_limit_verify_resend_per_user: int = Field(default=3, gt=0)
+    rate_limit_verify_resend_window_seconds: int = Field(default=3600, gt=0)
+    # Reset links are short-lived: one grants the account.
+    email_reset_token_minutes: int = Field(default=30, gt=0)
+    # Per target email (known or not), for "send me a reset link": nobody can flood an inbox.
+    rate_limit_reset_per_email: int = Field(default=3, gt=0)
+    rate_limit_reset_email_window_seconds: int = Field(default=3600, gt=0)
+
     # ---- AI match (docs/adr/0004). Where the embeddings are computed:
     #   client: in the user's browser (Transformers.js); the server only tokenizes. Production.
     #   server: on this server with fastembed (dev, self-hosting, reference numbers).
@@ -89,6 +110,11 @@ class Settings(BaseSettings):
                     return "postgresql+psycopg://" + value.removeprefix(prefix)
         return value
 
+    @field_validator("public_app_url")
+    @classmethod
+    def _no_trailing_slash(cls, value: str) -> str:
+        return value.rstrip("/")
+
     @model_validator(mode="after")
     def _check_production_safety(self) -> Self:
         if self.environment == "production":
@@ -97,6 +123,13 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET_KEY must be set to a random value of 32+ characters")
             if not self.refresh_cookie_secure:
                 raise ValueError("REFRESH_COOKIE_SECURE must be true in production")
+            if self.email_delivery == "smtp" and self.smtp_host in {"localhost", "127.0.0.1"}:
+                # The localhost default is the dev mail catcher: in production it would
+                # silently send nothing. Choose a real host or EMAIL_DELIVERY=disabled.
+                raise ValueError("EMAIL_DELIVERY=smtp in production needs a real SMTP_HOST")
+            if self.email_delivery != "disabled" and not self.public_app_url.startswith("https://"):
+                # Emailed links carry single-use tokens: never over plain HTTP.
+                raise ValueError("PUBLIC_APP_URL must be an https:// URL in production")
         return self
 
 

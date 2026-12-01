@@ -50,6 +50,33 @@ export function createRoutes({ queryClient }: { queryClient: QueryClient }): Rou
             },
           ],
         },
+        // Email flows: open signed in or not, and links in any browser (no guard).
+        {
+          lazy: async () => ({
+            Component: (await import('@/features/auth/auth-layout')).AuthLayout,
+          }),
+          children: [
+            {
+              path: 'verify-email',
+              lazy: async () => ({
+                Component: (await import('@/features/auth/verify-email-page')).VerifyEmailPage,
+              }),
+            },
+            {
+              path: 'forgot-password',
+              lazy: async () => ({
+                Component: (await import('@/features/auth/forgot-password-page'))
+                  .ForgotPasswordPage,
+              }),
+            },
+            {
+              path: 'reset-password',
+              lazy: async () => ({
+                Component: (await import('@/features/auth/reset-password-page')).ResetPasswordPage,
+              }),
+            },
+          ],
+        },
         // ---------------------------------------------------------- app (signed in)
         {
           // Lazy: menus, drawer and motion stay out of the public pages' bundle. The chunk

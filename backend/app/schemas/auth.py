@@ -29,3 +29,25 @@ class AuthResponse(BaseModel):
     token_type: Literal["bearer"] = "bearer"  # noqa: S105  (not a secret)
     expires_in: int = Field(description="Access token lifetime in seconds")
     user: UserRead
+
+
+class VerifyEmailRequest(BaseModel):
+    # Tokens are 43 characters; the cap only guards against huge payloads.
+    token: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class PasswordResetRequest(BaseModel):
+    email: NormalizedEmail
+
+
+class PasswordResetConfirm(BaseModel):
+    token: Annotated[str, Field(min_length=1, max_length=200)]
+    password: NewPassword
+
+
+class AuthConfig(BaseModel):
+    """What the sign-in and account screens can offer on this server."""
+
+    email_delivery: bool = Field(
+        description="False when the server sends no email: hide resend and password reset"
+    )

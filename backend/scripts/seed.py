@@ -275,6 +275,9 @@ def seed_demo_data(db: Session, *, now: datetime | None = None) -> SeedSummary:
             db, RegisterRequest(email=DEMO_EMAIL, password=DEMO_PASSWORD, full_name=DEMO_NAME)
         )
         user.created_at = clock.at
+        # Created through the service, not the endpoint: no verification email is sent.
+        # Confirmed from the start, so the demo shows no "confirm your email" banner.
+        user.email_verified_at = clock.at
         tags = [
             tags_service.create_tag(db, user, TagCreate(name=name, color=color))
             for name, color in TAGS

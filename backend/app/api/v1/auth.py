@@ -1,18 +1,28 @@
 from typing import Any
 
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Request, Response, status
 from fastapi.responses import JSONResponse
 
 from app.api.cookies import clear_refresh_cookie, set_refresh_cookie
-from app.api.deps import DbSession
+from app.api.deps import CurrentUser, DbSession, EmailSenderDep
 from app.core.config import get_settings
-from app.core.errors import UnauthorizedError
+from app.core.email import deliver, email_delivery_enabled
+from app.core.errors import ServiceUnavailableError, UnauthorizedError
 from app.core.rate_limit import Limit, limiter
 from app.core.security import create_access_token
 from app.models import User
-from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest
+from app.schemas.auth import (
+    AuthConfig,
+    AuthResponse,
+    LoginRequest,
+    PasswordResetConfirm,
+    PasswordResetRequest,
+    RegisterRequest,
+    VerifyEmailRequest,
+)
 from app.schemas.user import UserRead
 from app.services import auth as auth_service
+from app.services import password_reset, verification
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -52,11 +62,19 @@ _RATE_LIMITED: dict[int | str, dict[str, Any]] = {
 
 @router.post("/register", status_code=status.HTTP_201_CREATED, responses=_RATE_LIMITED)
 def register(
-    data: RegisterRequest, request: Request, db: DbSession, response: Response
+    data: RegisterRequest,
+    request: Request,
+    db: DbSession,
+    response: Response,
+    background: BackgroundTasks,
+    sender: EmailSenderDep,
 ) -> AuthResponse:
-    """Create an account and log straight in."""
+    """Create an account and log straight in. A verification email follows (sent after the
+    response) when the server sends email; the account works before it's confirmed."""
     _limit_per_ip(request, "register")
     user = auth_service.register_user(db, data)
+    if email_delivery_enabled():
+        background.add_task(deliver, sender, verification.verification_email(db, user))
     return _start_session(db, response, user)
 
 
@@ -106,4 +124,95 @@ def logout(request: Request, db: DbSession, response: Response) -> None:
     raw = request.cookies.get(get_settings().refresh_cookie_name)
     if raw:
         auth_service.revoke_refresh_token(db, raw)
+    clear_refresh_cookie(response)
+
+
+EMAIL_UNAVAILABLE = "Email isn’t available on this server"
+
+
+@router.get("/config")
+def get_config() -> AuthConfig:
+    """Public: the sign-in pages need it before anyone is signed in."""
+    return AuthConfig(email_delivery=email_delivery_enabled())
+
+
+@router.post("/verify-email", status_code=status.HTTP_204_NO_CONTENT, responses=_RATE_LIMITED)
+def verify_email(data: VerifyEmailRequest, request: Request, db: DbSession) -> None:
+    """Confirm the address with the token from the emailed link. POST only: opening the
+    link (a GET of the SPA page) never spends the token. No session needed, since the link
+    may open in another browser. 400 for any unusable token."""
+    _limit_per_ip(request, "verify-email")
+    verification.verify_email(db, data.token)
+
+
+@router.post(
+    "/verify-email/resend",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        **_RATE_LIMITED,
+        409: {"description": "Already confirmed"},
+        503: {"description": "This server sends no email"},
+    },
+)
+def resend_verification_email(
+    user: CurrentUser, db: DbSession, background: BackgroundTasks, sender: EmailSenderDep
+) -> None:
+    """Send a new verification link; earlier links stop working."""
+    if not email_delivery_enabled():
+        raise ServiceUnavailableError(EMAIL_UNAVAILABLE)
+    settings = get_settings()
+    if settings.rate_limit_enabled:
+        limiter.hit(
+            f"verify-resend:user:{user.id}",
+            Limit(
+                settings.rate_limit_verify_resend_per_user,
+                settings.rate_limit_verify_resend_window_seconds,
+            ),
+        )
+    background.add_task(deliver, sender, verification.resend_verification(db, user))
+
+
+@router.post(
+    "/password-reset",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={**_RATE_LIMITED, 503: {"description": "This server sends no email"}},
+)
+def request_password_reset(
+    data: PasswordResetRequest,
+    request: Request,
+    db: DbSession,
+    background: BackgroundTasks,
+    sender: EmailSenderDep,
+) -> None:
+    """Email a reset link if an account uses this address. The answer is the same either
+    way, so it never reveals whether an account exists. Earlier links stop working."""
+    if not email_delivery_enabled():
+        raise ServiceUnavailableError(EMAIL_UNAVAILABLE)
+    _limit_per_ip(request, "password-reset")
+    settings = get_settings()
+    if settings.rate_limit_enabled:
+        # Counted for unknown addresses too, so a 429 reveals nothing either.
+        limiter.hit(
+            f"password-reset:email:{data.email}",
+            Limit(
+                settings.rate_limit_reset_per_email,
+                settings.rate_limit_reset_email_window_seconds,
+            ),
+        )
+    email = password_reset.reset_email_for(db, data.email)
+    if email is not None:
+        background.add_task(deliver, sender, email)
+
+
+@router.post(
+    "/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT, responses=_RATE_LIMITED
+)
+def confirm_password_reset(
+    data: PasswordResetConfirm, request: Request, db: DbSession, response: Response
+) -> None:
+    """Set a new password with the token from the emailed link. Every session is signed
+    out, this browser's included: the user then signs in with the new password. 400 for
+    any unusable token (the password is then unchanged)."""
+    _limit_per_ip(request, "password-reset-confirm")
+    password_reset.reset_password(db, data.token, data.password)
     clear_refresh_cookie(response)

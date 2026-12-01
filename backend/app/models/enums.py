@@ -37,6 +37,13 @@ class CalendarEventKind(StrEnum):
     OTHER = "other"
 
 
+class EmailTokenPurpose(StrEnum):
+    """What a single-use emailed token is for. A token never works for the other purpose."""
+
+    VERIFY_EMAIL = "verify_email"
+    PASSWORD_RESET = "password_reset"  # noqa: S105  (a purpose, not a password)
+
+
 class ThemePreference(StrEnum):
     LIGHT = "light"
     DARK = "dark"

@@ -18,10 +18,64 @@ def test_production_refuses_insecure_refresh_cookie() -> None:
 
 def test_production_accepts_safe_settings() -> None:
     settings = Settings(
-        environment="production", jwt_secret_key=STRONG_SECRET, refresh_cookie_secure=True
+        environment="production",
+        jwt_secret_key=STRONG_SECRET,
+        refresh_cookie_secure=True,
+        email_delivery="disabled",
     )
 
     assert settings.environment == "production"
+
+
+def test_production_refuses_smtp_to_the_dev_mail_catcher() -> None:
+    """The localhost default is Mailpit: in production it would quietly send nothing."""
+    with pytest.raises(ValidationError, match="SMTP_HOST"):
+        Settings(environment="production", jwt_secret_key=STRONG_SECRET, refresh_cookie_secure=True)
+
+
+def test_production_accepts_smtp_to_a_real_host() -> None:
+    settings = Settings(
+        environment="production",
+        jwt_secret_key=STRONG_SECRET,
+        refresh_cookie_secure=True,
+        smtp_host="smtp.mail-relay.net",
+        public_app_url="https://jobtrack-demo.vercel.app/",
+    )
+
+    assert settings.email_delivery == "smtp"
+    assert settings.public_app_url == "https://jobtrack-demo.vercel.app"  # no trailing slash
+
+
+def test_production_links_must_use_https() -> None:
+    """Emailed links carry single-use tokens."""
+    with pytest.raises(ValidationError, match="PUBLIC_APP_URL"):
+        Settings(
+            environment="production",
+            jwt_secret_key=STRONG_SECRET,
+            refresh_cookie_secure=True,
+            smtp_host="smtp.mail-relay.net",
+            public_app_url="http://jobtrack-demo.vercel.app",
+        )
+
+
+def test_email_delivery_defaults_to_smtp_for_the_local_mail_catcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("EMAIL_DELIVERY", "SMTP_HOST", "SMTP_PORT"):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings(_env_file=None)
+
+    assert (settings.email_delivery, settings.smtp_host, settings.smtp_port) == (
+        "smtp",
+        "localhost",
+        1025,
+    )
+
+
+def test_email_delivery_rejects_unknown_modes() -> None:
+    with pytest.raises(ValidationError, match="email_delivery"):
+        Settings(email_delivery="console")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(

@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect } from 'vitest';
@@ -14,8 +15,9 @@ import { trackQueryClient } from './query-clients';
 /**
  * Mounts the real app (routes, guards, providers, sign-out handler) in a memory router
  * with a fresh QueryClient. The network is MSW (src/test/msw.ts).
+ * `strict` wraps it in StrictMode, for code that must survive effects running twice.
  */
-export function renderApp(path: string) {
+export function renderApp(path: string, { strict = false }: { strict?: boolean } = {}) {
   const queryClient = trackQueryClient(createQueryClient());
   const router = createMemoryRouter(createRoutes({ queryClient }), { initialEntries: [path] });
   installSignOutHandler({
@@ -24,11 +26,13 @@ export function renderApp(path: string) {
     navigate: (to, options) => router.navigate(to, options),
     currentPath: () => router.state.location.pathname + router.state.location.search,
   });
-  render(
+  const app = (
     <AppProviders queryClient={queryClient}>
       <RouterProvider router={router} />
-    </AppProviders>,
+    </AppProviders>
   );
+  // `strict`: as main.tsx renders it (effects run twice in development).
+  render(strict ? <StrictMode>{app}</StrictMode> : app);
   return {
     router,
     queryClient,

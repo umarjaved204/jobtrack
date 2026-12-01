@@ -14,6 +14,7 @@ import { isApplePlatform } from '@/app/command-palette/commands';
 import { usePaletteShortcut } from '@/app/command-palette/use-palette-shortcut';
 import { SkipLink } from '@/components/skip-link';
 import { OfferCelebration } from '@/features/applications/offer-celebration/offer-celebration';
+import { VerifyEmailBanner } from '@/features/auth/verify-email-banner';
 import { session } from '@/lib/api/session';
 import { duration, ease } from '@/lib/motion';
 
@@ -86,6 +87,7 @@ function AppShell() {
       <NavigationProgress />
 
       <Masthead apple={apple} onOpenPalette={() => setPaletteOpen(true)} />
+      <VerifyEmailBanner />
 
       <main
         id="main"

@@ -4,8 +4,8 @@
 //   pnpm e2e              build, start both servers, run every flow
 //   pnpm e2e --ui         the same, in Playwright's UI mode
 //
-// Needs Postgres (`docker compose up -d db`) and Chromium (`pnpm exec playwright install
-// chromium`, once). The API is backend/scripts/e2e_server.py: it drops and recreates the
+// Needs Postgres and Mailpit (`docker compose up -d db mailpit`) and Chromium (`pnpm exec
+// playwright install chromium`, once). The email flow reads its mail from Mailpit. The API is backend/scripts/e2e_server.py: it drops and recreates the
 // `jobtrack_e2e` database on every start, so it is never reused. Ports 8001 and 4173 keep
 // clear of the dev stack (8000, 5173), which can stay up.
 import { defineConfig, devices } from '@playwright/test';
@@ -45,7 +45,8 @@ export default defineConfig({
       command: `${UV} run python -m scripts.e2e_server`,
       cwd: '../backend',
       url: `http://127.0.0.1:${API_PORT}/api/v1/health/ready`,
-      env: { E2E_API_PORT: String(API_PORT) },
+      // Emailed links point at the preview server under test.
+      env: { E2E_API_PORT: String(API_PORT), E2E_PUBLIC_APP_URL: BASE_URL },
       // Never reuse: a fresh database per run is the point.
       reuseExistingServer: false,
       timeout: 120_000,

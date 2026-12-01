@@ -53,6 +53,7 @@ docker compose up --build
 | API      | http://localhost:8000/api/v1/health |
 | API docs | http://localhost:8000/api/v1/docs |
 | Readiness | http://localhost:8000/api/v1/health/ready (checks the database) |
+| Mail (Mailpit) | http://localhost:8025 (every email the app sends lands here; nothing is delivered) |
 | Postgres | `localhost:5432` (user/password/db: `jobtrack`) |
 
 ### Option B: Native (faster feedback loop)
@@ -61,6 +62,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Node 24+, [pnpm](https://pnpm.i
 
 ```bash
 docker compose up -d db                 # just the database
+docker compose up -d mailpit            # optional: catches verification/reset emails
 
 cd backend
 cp .env.example .env
@@ -167,7 +169,7 @@ This is intentional; see [ADR 0002](docs/adr/0002-authentication.md).
 | 9b | Resume file import: PDF (pdf.js) and Word .docx (mammoth) read in the browser, never uploaded; lines rebuilt from PDF text positions, bullets and hyphenation cleaned up, file type checked from its first bytes; the text is reviewed before saving | ✅ |
 | 10 | Redesign to the “broadsheet” mockups (every page, light and night), offer ink-stamp celebration, animated funnel, ⌘K palette; Settings (name, theme and accent, data export as JSON or CSV, delete account); empty, loading and error states; accessibility (axe scan, dialogs return focus, names that match the visible text) and phone layouts | ✅ |
 | 11 | Playwright flows (sign-up and board drag/keyboard moves; the AI match in the isolated production build), coverage floors in CI, e2e and Docker image jobs; found and fixed a board bug (a card picked up during the page transition landed one column off) | ✅ |
-| 12 | Email verification + password reset (non-blocking verify banner; reset never reveals if an account exists) | ⏳ |
+| 12 | Email verification and password reset: single-use hashed tokens in the link’s fragment, spent only by POST; a non-blocking “confirm your email” banner; reset requests that never reveal whether an account exists; a reset signs out every device and tab; tested end to end against real email in Mailpit | ✅ |
 | 13 | Deploy, demo data, screenshots, write-up | ⏳ |
 
 ### Known limitations and optional work
@@ -181,14 +183,15 @@ This is intentional; see [ADR 0002](docs/adr/0002-authentication.md).
 - **AI match** is English-only and estimates overlap; it doesn't predict how an employer or an ATS ranks a resume. Its calibration rests on 36 labelled pairs written by one person. Phone-class performance is unmeasured until a real device is tried (CPU throttling doesn't reach Web Workers). See ADR 0004.
 - **Data export** leaves out match results (they're derived from a resume and an advert, and can be deleted in Settings). The format is in [docs/architecture.md](docs/architecture.md#data-export).
 - **Landing page performance**: the redesigned landing page scores 71 on mobile Lighthouse (85 before), because it is rendered by JavaScript. Prerendering it to static HTML at build time is planned with the deploy.
-- **Email address** is shown in Settings but can't be changed yet: changing it needs the verification flow from Phase 12.
+- **Email address** is shown in Settings but can't be changed yet: it would need the new address confirmed before the switch.
 - **Command palette** searches applications, pages and actions; per-application actions (add a note, move, match) from the mockup are left for later.
 - **Settings side nav** links to each section but doesn't highlight the one in view.
 - **Reminder lists aren’t paginated**: a personal account’s reminders stay small, and the views use open reminders or one application’s.
 - **Exits by stage** (later): the dashboard shows how many applications were rejected or withdrawn, not after which stage. The timeline has the data (the last stage before the exit); it needs its own analytics field and a decision on how to show it.
 - **Dashboard bundle**: Recharts makes the lazy `/dashboard` chunk ~116 KB gzip (the main bundle is unaffected). If first paint matters later, the chart can become its own lazy chunk so the figures show first.
 - **Cross-tab sessions** use the Web Locks API, which needs a secure context (HTTPS or `localhost`). Opening the dev server from another device via a LAN IP uses the fallback path; see ADR 0002.
-- **Email addresses**: format is checked on client and server, and sign-up rejects domains that DNS confirms can't receive mail (typos like `gmial.com`). That doesn't prove the inbox exists: verification links and password reset are Phase 12.
+- **Email addresses**: format is checked on client and server, and sign-up rejects domains that DNS confirms can't receive mail (typos like `gmial.com`). A verification link proves the inbox, but confirming is optional: the app works either way.
+- **The deployed demo sends no email** (zero spend, and the free host blocks SMTP): it hides the verify banner and “Forgot your password?”. Run it locally with Mailpit to try both flows. See ADR 0002 “Provider for the deployed demo”.
 
 See [docs/adr/0002-authentication.md](docs/adr/0002-authentication.md), [docs/adr/0003-kanban-drag-and-drop.md](docs/adr/0003-kanban-drag-and-drop.md), [docs/adr/0004-resume-matching-local-embeddings.md](docs/adr/0004-resume-matching-local-embeddings.md) and [docs/deployment.md](docs/deployment.md).
 

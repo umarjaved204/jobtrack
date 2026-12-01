@@ -4,13 +4,14 @@ from app.models.application import Application, ApplicationEvent, Contact, Tag, 
 from app.models.match import MatchResult
 from app.models.planning import CalendarEvent, Reminder
 from app.models.resume import ResumeVersion
-from app.models.user import RefreshToken, User
+from app.models.user import EmailToken, RefreshToken, User
 
 __all__ = [
     "Application",
     "ApplicationEvent",
     "CalendarEvent",
     "Contact",
+    "EmailToken",
     "MatchResult",
     "RefreshToken",
     "Reminder",
