@@ -30,6 +30,24 @@ function modelFilesAre404(): Plugin {
 }
 
 /**
+ * `vite preview` falls back to index.html for client routes, but that file is the
+ * prerendered landing page (scripts/prerender.mjs): serve the empty shell instead, as
+ * vercel.json and the nginx image do.
+ */
+function previewAppShell(): Plugin {
+  return {
+    name: 'jobtrack:preview-app-shell',
+    configurePreviewServer: (server) =>
+      void server.middlewares.use((req, _res, next) => {
+        const path = (req.url ?? '').split('?')[0] ?? '';
+        const isPage = req.headers.accept?.includes('text/html') && !path.startsWith('/api/');
+        if (isPage && path !== '/' && !/\.\w+$/.test(path)) req.url = '/app.html';
+        next();
+      }),
+  };
+}
+
+/**
  * Cross-origin isolation (ADR 0004): with these, `crossOriginIsolated` is true, so the
  * embedding worker gets SharedArrayBuffer and ONNX Runtime can use several threads. Sent
  * on every response (the app is an SPA); the same pair is in vercel.json and the nginx
@@ -48,7 +66,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
 
   return {
-    plugins: [react(), tailwindcss(), modelFilesAre404()],
+    plugins: [react(), tailwindcss(), modelFilesAre404(), previewAppShell()],
     resolve: {
       // `@/` → src/ (mirrored in tsconfig.app.json "paths")
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },

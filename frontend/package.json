@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/fetch-model.mjs && tsc -b && vite build",
+    "build": "node scripts/fetch-model.mjs && tsc -b && vite build && node scripts/prerender.mjs",
     "fetch-model": "node scripts/fetch-model.mjs",
     "screenshots": "node scripts/screenshots.mjs",
     "a11y": "node scripts/a11y-audit.mjs",

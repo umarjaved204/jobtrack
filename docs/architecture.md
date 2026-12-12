@@ -10,7 +10,7 @@ _Filled in as the system takes shape; a diagram arrives in Phase 13._
 Browser
   │  https://<app>.vercel.app/...           (one origin for the SPA and the API)
   ▼
-Vercel edge ── static files (SPA, index.html fallback for client routes)
+Vercel edge ── static files (`/` is prerendered; client routes fall back to app.html)
   │  /api/*  (vercel.json rewrite to an external origin; the browser never sees Render)
   │  sets X-Forwarded-For = <browser IP>                       ⚠ expected: verify (1)
   ▼
@@ -46,6 +46,26 @@ Browser ──► Vite dev server :5173 ── /api/* proxy ──► FastAPI :8
 
 The Vite proxy plays Vercel's role, so the app is same-origin in dev too. No
 `X-Forwarded-For` is involved: every request reaches FastAPI from the Vite process.
+
+## The prerendered landing page
+
+`pnpm build` ends with `scripts/prerender.mjs`, which renders `/` to HTML with the app's own
+routes and providers (`src/app/prerender.tsx`). `main.tsx` hydrates it. The headline then
+paints with the CSS instead of after the main bundle.
+
+**Two HTML files.** `dist/index.html` holds the landing page and is served for `/` only.
+`dist/app.html` is the empty shell for every other route: with one file, `/dashboard` would
+flash the landing page first. The fallback is set in three places (`vercel.json`, the nginx
+image, `vite preview`); `src/app/prerender.test.tsx`, the e2e flow and the Docker smoke test
+check it. The dev server doesn't prerender.
+
+**What is left out of the HTML**, through `useHydrated()`:
+
+- *The sign-in form.* Submitted before its JavaScript runs, the browser would send it as a
+  GET with the password in the URL. A skeleton holds its place.
+- *Today's date*, which the build can't know.
+- *The saved theme's menu icon.* Hydration starts from the defaults and then re-renders. The
+  colours are already right: the pre-paint script sets them before the first paint.
 
 ## Domain enums
 
@@ -444,8 +464,8 @@ the slow ones exist for what only a real browser or a real container shows.
 |---|---|---|---|
 | Backend (pytest, `backend/tests/`) | real Postgres (`jobtrack_test`), one rolled-back transaction per test; migrations up, down and up once per run | services, API contracts, ownership (404 not 403), races on real connections, scoring and calibration constants | anything in the browser |
 | Frontend (Vitest + RTL, jsdom) | the real routes, guards and query client; MSW stands in for the API with fakes that follow its rules (`src/test/fake-applications.ts`) | components, pages, forms, the data layer, keyboard paths, token contrast | layout (no geometry: drags, collisions), Web Workers, real headers |
-| End to end (Playwright, `frontend/e2e/`) | Chromium against `vite build` + `vite preview` (COOP/COEP) and the real API on a fresh `jobtrack_e2e`, sending real email to Mailpit | real pointer and keyboard drags; a session restored from the httpOnly cookie; the match in a cross-origin isolated page: model from our origin, worker, saved score; verification and reset links opened from real emails | touch, other browsers, phone performance, delivery by a real provider |
-| Images (`.github/scripts/docker-smoke.sh`) | the built backend and nginx images | the backend migrates and connects; nginx sends COOP/COEP, falls back to `index.html`, serves the model and 404s missing model files | the hosted platforms (Vercel, Render, Neon) |
+| End to end (Playwright, `frontend/e2e/`) | Chromium against `vite build` + `vite preview` (COOP/COEP) and the real API on a fresh `jobtrack_e2e`, sending real email to Mailpit | real pointer and keyboard drags; a session restored from the httpOnly cookie; the match in a cross-origin isolated page: model from our origin, worker, saved score; verification and reset links opened from real emails; the landing page readable without JavaScript and hydrated without a mismatch | touch, other browsers, phone performance, delivery by a real provider |
+| Images (`.github/scripts/docker-smoke.sh`) | the built backend and nginx images | the backend migrates and connects; nginx sends COOP/COEP, serves the prerendered page on `/` only, falls back to `app.html`, serves the model and 404s missing model files | the hosted platforms (Vercel, Render, Neon) |
 
 **End-to-end set-up.** `playwright.config.ts` starts two servers. The API is
 `backend/scripts/e2e_server.py`: it drops and recreates `jobtrack_e2e` (it refuses any

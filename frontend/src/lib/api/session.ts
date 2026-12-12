@@ -204,7 +204,8 @@ export function createSessionManager(deps: SessionDeps) {
 }
 
 function browserAuthChannel(): AuthChannel | null {
-  if (typeof BroadcastChannel === 'undefined') return null;
+  // Node has BroadcastChannel too, and an open one would keep the prerender step running.
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
   const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
   return {
     postMessage: (message) => channel.postMessage(message),

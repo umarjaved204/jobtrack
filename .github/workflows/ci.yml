@@ -170,7 +170,7 @@ jobs:
           if-no-files-found: ignore
 
   # The images still build and work: the backend migrates and connects, and the frontend
-  # nginx image sends COOP/COEP, falls back to index.html and serves the model itself
+  # nginx image sends COOP/COEP, prerenders / only, falls back to app.html and serves the model itself
   # (.github/scripts/docker-smoke.sh, which also runs locally). Nothing is pushed.
   docker:
     runs-on: ubuntu-latest

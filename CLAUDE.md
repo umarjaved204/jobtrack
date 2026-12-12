@@ -189,7 +189,9 @@ jobtrack/
     Playwright flows (pipeline, match), coverage floors, e2e and docker CI jobs
 12. Email verification + password reset (done; branch `phase-12-email-flows`; ADR 0002 "Email
     verification and password reset"): no provider on deploy (option C), proven with Mailpit + e2e
-13. Deploy, demo seed script, README with screenshots, architecture diagram, GIF, "what I learned"
+13. Deploy (in progress; branch `phase-13-deploy`): prerendered landing page (done), per-visitor
+    demo accounts, cold start, deploy config and guide, go live, README with screenshots,
+    architecture diagram, GIF, "what I learned"
 
 ## Local dev notes
 - Windows dev machine. `uv` may not be on PATH; `py -m uv ...` works as a fallback.
@@ -200,6 +202,15 @@ jobtrack/
 - Tests need Postgres running (`docker compose up -d db`); they use `jobtrack_test` (auto-created),
   rebuild the schema via Alembic once per run, and roll back one transaction per test.
 - Never add Co-Authored-By / "Generated with Claude Code" lines to commits or PRs.
+
+## Conventions (established in Phase 13, deploy)
+- `/` is prerendered at build time (docs/architecture.md "The prerendered landing page"):
+  `index.html` is the landing page, `app.html` the empty shell every other route falls back
+  to. Change the fallback in `vercel.json`, the Dockerfile and `vite.config.ts` together.
+- Code the landing page renders must not read browser state while rendering: use
+  `useHydrated()` or a `useSyncExternalStore` server snapshot. Never put a form in the
+  prerendered HTML. Modules it imports also load in Node during the build: no open handles.
+- Demo accounts are per visitor and temporary; the seed script never runs against production.
 
 ## Git workflow (from Phase 4 onward)
 - The user is the **sole committer**: never add `Co-Authored-By` or "Generated with" lines to commits or PRs.

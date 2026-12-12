@@ -143,9 +143,23 @@ bundle 182 → 130 KB gzip), the headline font is preloaded, and `robots.txt` an
 
 **After the Phase 10 redesign** (same method, dev container stopped): `/` mobile is 71
 (LCP 4.98 s, TBT 415 ms), accessibility 100, best practices 96, SEO 100, CLS 0. The new landing
-page is heavier and is rendered by JavaScript, so nothing paints until the main bundle has
-run; prerendering it is planned with the deploy (Phase 13). `pnpm a11y` (axe, WCAG 2.2 AA)
+page is heavier and was rendered by JavaScript, so nothing painted until the main bundle had
+run. `pnpm a11y` (axe, WCAG 2.2 AA)
 reports no violations on any main screen at either width or in either theme.
+
+**After prerendering `/`** (Phase 13): the build now writes the landing page as static HTML
+and React hydrates it. Old and new builds measured in alternation on the same machine, median
+of 5 (range):
+
+| `/` | Performance | LCP | TBT | CLS |
+|---|---|---|---|---|
+| mobile, before | 74 (71-88) | 5.03 s (0.92-5.09) | 350 ms | 0 |
+| mobile, after | **90** (72-95) | **0.92 s** (0.91-5.09) | 381 ms | 0 |
+| desktop, before | 98 (97-98) | 1.12 s | 22 ms | 0 |
+| desktop, after | **100** (100-100) | **0.26 s** | 12 ms | 0.002 |
+
+The bundle is the same size, so mobile blocking time hasn't improved, and it's what moves the
+score between runs (a second set of 5 gave a median of 84 with the same LCP).
 
 **Why Best practices stays at 96:** an anonymous visitor's session check
 (`POST /api/v1/auth/refresh`) correctly returns `401`, and browsers log every 4xx as a console
@@ -182,7 +196,7 @@ This is intentional; see [ADR 0002](docs/adr/0002-authentication.md).
 - **Resumes** are plain text (up to 50,000 characters), pasted or imported from a PDF or .docx file up to 5 MB. Scanned PDFs (no text layer: no OCR), password-protected files and old .doc files are refused with a message asking to paste the text. Text in columns or tables may come out in the wrong order, which is why the imported text is shown for review before saving.
 - **AI match** is English-only and estimates overlap; it doesn't predict how an employer or an ATS ranks a resume. Its calibration rests on 36 labelled pairs written by one person. Phone-class performance is unmeasured until a real device is tried (CPU throttling doesn't reach Web Workers). See ADR 0004.
 - **Data export** leaves out match results (they're derived from a resume and an advert, and can be deleted in Settings). The format is in [docs/architecture.md](docs/architecture.md#data-export).
-- **Landing page performance**: the redesigned landing page scores 71 on mobile Lighthouse (85 before), because it is rendered by JavaScript. Prerendering it to static HTML at build time is planned with the deploy.
+- **Landing page performance**: the page paints at once (it's prerendered), but hydrating it still runs the whole main bundle (~114 KB gzip), about 0.4 s of blocking time on Lighthouse's simulated phone. The sign-in form appears once that has run.
 - **Email address** is shown in Settings but can't be changed yet: it would need the new address confirmed before the switch.
 - **Command palette** searches applications, pages and actions; per-application actions (add a note, move, match) from the mockup are left for later.
 - **Settings side nav** links to each section but doesn't highlight the one in view.

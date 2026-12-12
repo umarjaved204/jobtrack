@@ -15,6 +15,8 @@ export type Theme = (typeof themes)[number];
 
 type ThemeState = { theme: Theme; accent: AccentColor };
 
+const DEFAULT_STATE: ThemeState = { theme: 'system', accent: DEFAULT_ACCENT };
+
 const isTheme = (v: unknown): v is Theme => themes.includes(v as Theme);
 const isAccent = (v: unknown): v is AccentColor => accentColors.includes(v as AccentColor);
 
@@ -69,8 +71,8 @@ function readInitial(): ThemeState {
   const theme = readStorage(THEME_STORAGE_KEY);
   const accent = readStorage(ACCENT_STORAGE_KEY);
   return {
-    theme: isTheme(theme) ? theme : 'system',
-    accent: isAccent(accent) ? accent : DEFAULT_ACCENT,
+    theme: isTheme(theme) ? theme : DEFAULT_STATE.theme,
+    accent: isAccent(accent) ? accent : DEFAULT_STATE.accent,
   };
 }
 
@@ -117,7 +119,10 @@ export function useTheme() {
   const current = useSyncExternalStore(
     subscribe,
     () => state,
-    () => state,
+    // The prerendered page can't know the visitor's choice. Hydration starts from the same
+    // defaults, then re-renders with the stored ones (colours are already right: the
+    // pre-paint script in index.html set them).
+    () => DEFAULT_STATE,
   );
   return { ...current, setTheme, setAccent };
 }

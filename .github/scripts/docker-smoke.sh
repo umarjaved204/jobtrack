@@ -51,7 +51,10 @@ grep -qi '^cross-origin-embedder-policy: require-corp' <<<"$headers" || fail "no
 echo "ok   frontend: / is 200 with COOP same-origin and COEP require-corp"
 
 [ "$(status_of "$WEB/applications/board")" = 200 ] || fail "SPA fallback: a client route is not 200"
-echo "ok   frontend: client routes fall back to index.html"
+landing='on the record.'
+grep -q "$landing" <<<"$(curl -s "$WEB/")" || fail "/ is not the prerendered landing page"
+grep -q "$landing" <<<"$(curl -s "$WEB/applications/board")" && fail "a client route got the landing page's HTML"
+echo "ok   frontend: / is prerendered; client routes fall back to the empty app.html"
 
 # Relative to the repo root: Node on Windows can't resolve Git Bash's /c/... paths.
 model_dir=$(cd "$ROOT" && node -p "const m = require('./frontend/scripts/model-manifest.json'); 'models/' + m.id + '/' + m.revision")
