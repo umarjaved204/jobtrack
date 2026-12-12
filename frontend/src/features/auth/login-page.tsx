@@ -5,12 +5,14 @@ import { safeNextPath } from '@/lib/safe-next-path';
 
 import { authLink } from './auth-link';
 import { AuthPageHeader } from './auth-page-parts';
+import { useDemoOffered } from './hooks';
 import { LoginForm } from './login-form';
 
 function LoginPage() {
   const [params] = useSearchParams();
   const next = safeNextPath(params.get('next'));
   const reason = params.get('reason');
+  const demoOffered = useDemoOffered();
 
   return (
     <>
@@ -31,6 +33,11 @@ function LoginPage() {
           Your account and everything in it have been deleted.
         </Alert>
       )}
+      {reason === 'demo-ended' && (
+        <Alert tone="info" className="mt-6">
+          Your demo has ended. You can start a new one, or create a free account to keep your data.
+        </Alert>
+      )}
       <div className="mt-8">
         <LoginForm next={next} />
       </div>
@@ -39,6 +46,15 @@ function LoginPage() {
         <Link to={authLink('/register', params.get('next'))} className="link">
           Create an account
         </Link>
+        {demoOffered && (
+          <>
+            {' '}
+            or{' '}
+            <Link to="/demo" className="link">
+              try the demo
+            </Link>
+          </>
+        )}
       </p>
     </>
   );

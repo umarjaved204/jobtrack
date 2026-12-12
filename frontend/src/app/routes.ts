@@ -46,6 +46,12 @@ export function createRoutes({ queryClient }: { queryClient: QueryClient }): Rou
                     Component: (await import('@/features/auth/register-page')).RegisterPage,
                   }),
                 },
+                {
+                  path: 'demo',
+                  lazy: async () => ({
+                    Component: (await import('@/features/auth/demo-page')).DemoPage,
+                  }),
+                },
               ],
             },
           ],

@@ -44,7 +44,9 @@ function UserMenu() {
       <DropdownMenuContent align="end" className="w-64">
         <div className="px-2 py-2">
           <p className="truncate text-sm font-semibold">{user.full_name}</p>
-          <p className="truncate text-sm text-muted-foreground">{user.email}</p>
+          <p className="truncate text-sm text-muted-foreground">
+            {user.is_demo ? 'Demo account' : user.email}
+          </p>
         </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>

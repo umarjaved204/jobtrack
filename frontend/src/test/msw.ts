@@ -14,6 +14,18 @@ export const testUser: User = {
   created_at: '2026-10-02T08:15:00Z',
   // Confirmed, so the "confirm your email" banner stays out of unrelated tests.
   email_verified_at: '2026-10-02T08:20:00Z',
+  is_demo: false,
+  expires_at: null,
+};
+
+/** As POST /auth/demo returns it: a random address under `.invalid`, never confirmed. */
+export const demoUser: User = {
+  ...testUser,
+  id: '0b1c6f0e-5d0f-4d3a-9d52-7f6f0f3f8a11',
+  email: 'demo-3f9a1c2b7d604e58@jobtrack.invalid',
+  email_verified_at: null,
+  is_demo: true,
+  expires_at: '2026-12-13T14:05:00Z',
 };
 
 export const TEST_PASSWORD = 'correct horse battery';
@@ -35,7 +47,9 @@ const anonymousRefresh = () =>
 export const server = setupServer(
   http.post('/api/v1/auth/refresh', anonymousRefresh),
   // The sign-in form asks whether to offer "Forgot your password?".
-  http.get('/api/v1/auth/config', () => HttpResponse.json({ email_delivery: true })),
+  http.get('/api/v1/auth/config', () =>
+    HttpResponse.json({ email_delivery: true, demo_accounts: true }),
+  ),
 );
 
 /**
@@ -56,6 +70,7 @@ export function mockAuthBackend({
   signedIn = false,
   user = testUser,
   emailDelivery = true,
+  demoAccounts = true,
   verifyTokens = [],
   resetTokens = [],
 }: {
@@ -63,6 +78,8 @@ export function mockAuthBackend({
   user?: User;
   /** GET /auth/config's `email_delivery`. */
   emailDelivery?: boolean;
+  /** GET /auth/config's `demo_accounts`. */
+  demoAccounts?: boolean;
   /** Unspent verification tokens (as if emailed); each works once. */
   verifyTokens?: string[];
   /** Unspent password-reset tokens (as if emailed); each works once. */
@@ -73,6 +90,7 @@ export function mockAuthBackend({
     user: { ...user },
     calls: [] as string[],
     emailDelivery,
+    demoAccounts,
     verifyTokens: new Set(verifyTokens),
     resends: 0,
     resetTokens: new Set(resetTokens),
@@ -84,7 +102,10 @@ export function mockAuthBackend({
   server.use(
     http.get('/api/v1/auth/config', () => {
       state.calls.push('config');
-      return HttpResponse.json({ email_delivery: state.emailDelivery });
+      return HttpResponse.json({
+        email_delivery: state.emailDelivery,
+        demo_accounts: state.demoAccounts,
+      });
     }),
     http.post('/api/v1/auth/verify-email', async ({ request }) => {
       state.calls.push('verify-email');
@@ -188,6 +209,17 @@ export function mockAuthBackend({
       state.user = { ...state.user, email: body.email, full_name: body.full_name };
       state.signedIn = true;
       return HttpResponse.json(authResponse(state.user, 'at-register'), { status: 201 });
+    }),
+    http.post('/api/v1/auth/demo', async ({ request }) => {
+      state.calls.push('demo');
+      // JSON only, as the real endpoint.
+      if (!request.headers.get('Content-Type')?.startsWith('application/json')) {
+        return HttpResponse.json({ detail: [] }, { status: 422 });
+      }
+      await request.json();
+      state.user = { ...demoUser };
+      state.signedIn = true;
+      return HttpResponse.json(authResponse(state.user, 'at-demo'), { status: 201 });
     }),
     http.post('/api/v1/auth/logout', () => {
       state.calls.push('logout');

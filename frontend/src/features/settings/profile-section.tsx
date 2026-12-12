@@ -51,7 +51,11 @@ function ProfileSection() {
           </FormField>
           <FormField
             label="Email"
-            description="The address you sign in with. It can’t be changed yet."
+            description={
+              user?.is_demo
+                ? 'A placeholder: demo accounts have no real address and get no email.'
+                : 'The address you sign in with. It can’t be changed yet.'
+            }
           >
             <Input
               type="email"

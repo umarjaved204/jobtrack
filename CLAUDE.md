@@ -217,6 +217,10 @@ jobtrack/
   when the next demo starts. `history.py` fills both them and the dev seed through the real
   services, so it must keep working when services change (`tests/test_demo.py`,
   `tests/test_seed.py`). The seed script never runs against production.
+- Demo UI: `/demo` (`features/auth/demo-page.tsx`) starts one; `useDemoOffered()` counts an unknown
+  server as "yes" (the opposite of `useEmailDelivery()`), since the landing page is prerendered
+  with the link. Check `user.is_demo` before any UI about email or signing back in. Tests:
+  `demoUser` and `mockAuthBackend({ demoAccounts })`.
 - Timeline timestamps come from `app/core/clock.py` (`clock.now()`), backdated only inside
   `use_clock(...)`. It's a ContextVar: never swap a module global for this, other requests run
   at the same time.
@@ -526,7 +530,8 @@ jobtrack/
   check the slot moved before `mouse.up()`. Keyboard drags: Space, arrows, Space.
 - Debugging an e2e failure: `test-results/<test>/error-context.md` (page snapshot) and
   `trace.zip` (actions and network; `pnpm exec playwright show-trace`). `--repeat-each N
-  --workers 1` before calling a flow stable; parallel repeats on a laptop time out first.
+  --workers 1` before calling a flow stable; parallel runs on a busy laptop time out first
+  (`pnpm e2e --workers 1` is what CI does).
 - `@playwright/test` and `playwright` are pinned to the same exact version (one browser
   build; CI's browser cache is keyed by it). Same for `@vitest/coverage-v8` and `vitest`
   (exact peer): upgrade each pair together.

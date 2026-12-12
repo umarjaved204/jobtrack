@@ -267,6 +267,20 @@ password is random and never shown.
 - **All or nothing.** The place is taken in one short transaction and the history written in a
   second one; if filling fails, the account is removed.
 
+**In the app.** "Try the demo" is a link to `/demo`, which creates the account, shows that it's
+working, and opens the dashboard. A page rather than a button's action: the link works in the
+prerendered landing page before any JavaScript. Opening a URL therefore creates an account, so:
+
+- signed-in visitors are redirected to their dashboard first (the sign-in pages' route guard),
+  and a link can't replace anyone's session;
+- leaving the page aborts the request, so a late answer can't replace a newer session;
+- `robots.txt` disallows `/demo`, and the per-IP limit covers everything else.
+
+A strip on every page says the changes are deleted after 24 hours, and when. The confirm-your-email
+banner never shows, deleting the account needs no typed address, and when a demo ends (or the
+visitor signs out, which is final: nobody knows the password) the sign-in page says so and offers
+a new one.
+
 **Cost.** Filling takes about 520 small statements. Measured in the production image against
 a local database: 1.5 s with 1 CPU, 10-16 s with 0.1 CPU (Render free's share), which is why a
 demo gets 26 applications rather than the dev seed's 40. The UI has to show progress. If the

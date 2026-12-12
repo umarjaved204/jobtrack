@@ -16,6 +16,7 @@ import {
   signIn,
   signOut,
   signUp,
+  startDemo,
   updateProfile,
 } from './api';
 
@@ -41,6 +42,19 @@ export function useSignUp() {
 /** Whether this server sends email; undefined while unknown (treat as "don't offer it"). */
 export function useEmailDelivery(): boolean | undefined {
   return useQuery(authConfigQueryOptions).data?.email_delivery;
+}
+
+/**
+ * Whether to offer "Try the demo". Yes until the server says no: the landing page is
+ * prerendered with the link, and a sleeping server takes a while to answer.
+ */
+export function useDemoOffered(): boolean {
+  return useQuery(authConfigQueryOptions).data?.demo_accounts !== false;
+}
+
+export function useStartDemo() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: (signal: AbortSignal) => startDemo(queryClient, signal) });
 }
 
 /** "Send a new link". A 409 means the address was confirmed meanwhile (another tab). */

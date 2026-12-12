@@ -24,7 +24,7 @@ const sameEmail = (typed: string, email: string) => typed.trim().toLowerCase() =
 /**
  * Deletes the account and everything in it. A heavier confirmation than ConfirmDialog:
  * nothing can be recovered, so the user types their email first (and is pointed at the
- * export above).
+ * export above). Demo accounts only confirm.
  */
 function AccountSection() {
   const user = useCurrentUser();
@@ -34,7 +34,9 @@ function AccountSection() {
   const remove = useMutation({ mutationFn: deleteAccount });
   // The sign-out handler navigates away on success; nothing else to do here.
   const email = user?.email ?? '';
-  const confirmed = email !== '' && sameEmail(typed, email);
+  // A demo's address is random and its data temporary: asking to type it would only annoy.
+  const mustType = !user?.is_demo;
+  const confirmed = !mustType || (email !== '' && sameEmail(typed, email));
 
   const openDialog = () => {
     remove.reset();
@@ -74,21 +76,23 @@ function AccountSection() {
                 recovered.
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-1.5">
-              <Label htmlFor={inputId}>
-                Type <span className="font-mono font-normal">{email}</span> to confirm
-              </Label>
-              <Input
-                id={inputId}
-                type="email"
-                value={typed}
-                onChange={(event) => setTyped(event.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-                autoCapitalize="none"
-                disabled={remove.isPending}
-              />
-            </div>
+            {mustType && (
+              <div className="grid gap-1.5">
+                <Label htmlFor={inputId}>
+                  Type <span className="font-mono font-normal">{email}</span> to confirm
+                </Label>
+                <Input
+                  id={inputId}
+                  type="email"
+                  value={typed}
+                  onChange={(event) => setTyped(event.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  disabled={remove.isPending}
+                />
+              </div>
+            )}
             {remove.isError && (
               <p role="alert" className="text-sm text-destructive">
                 {isApiError(remove.error)

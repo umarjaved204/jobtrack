@@ -9,13 +9,13 @@ import robots from '../../public/robots.txt?raw';
  * index.html (Lighthouse: "robots.txt is not valid", console 404 for the icon).
  */
 describe('static files', () => {
-  it('robots.txt is plain directives: public pages allowed, API excluded', () => {
+  it('robots.txt is plain directives: public pages allowed, API and demo excluded', () => {
     const directives = robots
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line && !line.startsWith('#'));
 
-    expect(directives).toEqual(['User-agent: *', 'Allow: /', 'Disallow: /api/']);
+    expect(directives).toEqual(['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /demo']);
     expect(robots).not.toMatch(/<html/i);
   });
 

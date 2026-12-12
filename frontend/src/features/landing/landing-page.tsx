@@ -7,7 +7,7 @@ import { ThemeMenu } from '@/components/theme-menu';
 import { Button } from '@/components/ui/button';
 import { Loading } from '@/components/loading';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useCurrentUser } from '@/features/auth/hooks';
+import { useCurrentUser, useDemoOffered } from '@/features/auth/hooks';
 import { useHydrated } from '@/hooks/use-hydrated';
 import type { User } from '@/types/auth';
 
@@ -56,6 +56,7 @@ const riseDelay = (delayMs: number) => ({ animationDelay: `${delayMs}ms` });
  */
 function LandingPage() {
   const user = useCurrentUser();
+  const demoOffered = useDemoOffered();
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -115,6 +116,11 @@ function LandingPage() {
               <Button asChild size="lg">
                 <Link to="/register">Start tracking, free</Link>
               </Button>
+              {demoOffered && (
+                <Button asChild size="lg" variant="outline">
+                  <Link to="/demo">Try the demo, no sign-up</Link>
+                </Button>
+              )}
             </div>
           )}
 

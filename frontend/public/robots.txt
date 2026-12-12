@@ -1,5 +1,6 @@
 # JobTrack: the public pages (landing, sign-in, sign-up) may be indexed.
-# The API is not a page; everything behind sign-in redirects to /login anyway.
+# The API is not a page, and opening /demo creates an account; everything behind sign-in redirects to /login anyway.
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /demo

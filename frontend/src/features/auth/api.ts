@@ -58,6 +58,14 @@ export async function signUp(queryClient: QueryClient, registration: Registratio
 }
 
 /**
+ * Create a temporary demo account and sign in to it. The empty object matters: the server
+ * only takes JSON here, so other sites can't post to it (ADR 0002 "Demo accounts").
+ */
+export async function startDemo(queryClient: QueryClient, signal?: AbortSignal) {
+  return establishSession(queryClient, await api.post<AuthResponse>('/auth/demo', {}, { signal }));
+}
+
+/**
  * Revoke the refresh token server-side, then end the session locally. The local sign-out
  * happens even if the request fails (offline): the user asked to leave. The sign-out
  * handler clears cached data and navigates to /login.
