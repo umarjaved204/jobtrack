@@ -184,7 +184,7 @@ This is intentional; see [ADR 0002](docs/adr/0002-authentication.md).
 | 10 | Redesign to the “broadsheet” mockups (every page, light and night), offer ink-stamp celebration, animated funnel, ⌘K palette; Settings (name, theme and accent, data export as JSON or CSV, delete account); empty, loading and error states; accessibility (axe scan, dialogs return focus, names that match the visible text) and phone layouts | ✅ |
 | 11 | Playwright flows (sign-up and board drag/keyboard moves; the AI match in the isolated production build), coverage floors in CI, e2e and Docker image jobs; found and fixed a board bug (a card picked up during the page transition landed one column off) | ✅ |
 | 12 | Email verification and password reset: single-use hashed tokens in the link’s fragment, spent only by POST; a non-blocking “confirm your email” banner; reset requests that never reveal whether an account exists; a reset signs out every device and tab; tested end to end against real email in Mailpit | ✅ |
-| 13 | Deploy, demo data, screenshots, write-up | ⏳ |
+| 13 | Deploy, demo accounts, screenshots, write-up | ⏳ |
 
 ### Known limitations and optional work
 

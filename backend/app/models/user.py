@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, String
+from sqlalchemy import CheckConstraint, ForeignKey, String, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
@@ -13,6 +13,8 @@ class User(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __table_args__ = (
         # The service lowercases emails; the constraint guarantees uniqueness is case-insensitive.
         CheckConstraint("email = lower(email)", name="email_lowercase"),
+        # Demo accounts always expire; real ones never do.
+        CheckConstraint("is_demo = (expires_at IS NOT NULL)", name="demo_expires"),
     )
 
     email: Mapped[str] = mapped_column(String(320), unique=True)
@@ -26,6 +28,10 @@ class User(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     accent: Mapped[str] = mapped_column(String(20), default="vermilion", server_default="vermilion")
     # Set when the user opens a verification link. Verification never blocks using the app.
     email_verified_at: Mapped[datetime | None]
+    # A visitor's temporary demo account (app/services/demo/accounts.py), refused and then
+    # deleted after `expires_at`.
+    is_demo: Mapped[bool] = mapped_column(default=False, server_default=false())
+    expires_at: Mapped[datetime | None]
 
 
 class RefreshToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):

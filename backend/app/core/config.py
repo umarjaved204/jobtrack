@@ -83,6 +83,14 @@ class Settings(BaseSettings):
     rate_limit_reset_per_email: int = Field(default=3, gt=0)
     rate_limit_reset_email_window_seconds: int = Field(default=3600, gt=0)
 
+    # ---- "Try the demo": a temporary, filled account per visitor (app/services/demo).
+    # How many may exist at once; 0 switches the demo off.
+    demo_max_accounts: int = Field(default=50, ge=0)
+    demo_account_hours: int = Field(default=24, gt=0)
+    # Per client IP, over a demo's lifetime: one address can't take all the places.
+    rate_limit_demo_per_ip: int = Field(default=5, gt=0)
+    rate_limit_demo_window_seconds: int = Field(default=24 * 3600, gt=0)
+
     # ---- AI match (docs/adr/0004). Where the embeddings are computed:
     #   client: in the user's browser (Transformers.js); the server only tokenizes. Production.
     #   server: on this server with fastembed (dev, self-hosting, reference numbers).

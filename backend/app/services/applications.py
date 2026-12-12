@@ -6,13 +6,14 @@ Every query is scoped to the current user. Another user's application is reporte
 
 import math
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date
 from itertools import pairwise
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core import clock
 from app.core.errors import NotFoundError, UnprocessableError
 from app.models import Application, ApplicationEvent, ResumeVersion, Tag, User, application_tags
 from app.models.enums import ApplicationStatus, EventType
@@ -33,12 +34,8 @@ MIN_POSITION_GAP = 1e-6
 NOT_FOUND = "Application not found"
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 def _today() -> date:
-    return _now().date()
+    return clock.now().date()
 
 
 # --------------------------------------------------------------------------- lookups
@@ -103,7 +100,7 @@ def _log_status_change(
             to_status=to_status,
             # Set explicitly (not the DB default): now() is the transaction start time,
             # so events created in one transaction would otherwise share a timestamp.
-            created_at=_now(),
+            created_at=clock.now(),
         )
     )
 
@@ -319,7 +316,7 @@ def list_events(db: Session, user: User, application_id: uuid.UUID) -> list[Appl
 def add_note(db: Session, user: User, application_id: uuid.UUID, body: str) -> ApplicationEvent:
     get_application(db, user, application_id)
     note = ApplicationEvent(
-        application_id=application_id, type=EventType.NOTE, body=body, created_at=_now()
+        application_id=application_id, type=EventType.NOTE, body=body, created_at=clock.now()
     )
     db.add(note)
     db.commit()

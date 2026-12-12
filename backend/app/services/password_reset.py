@@ -24,9 +24,9 @@ from app.services import email_tokens
 
 def reset_email_for(db: Session, email: str) -> OutgoingEmail | None:
     """Issue a reset token (older links stop working) and build its email, or None when
-    no account uses `email` (already normalised to lower case)."""
+    no account uses `email` (already normalised to lower case) or it's a demo account."""
     user = db.scalar(select(User).where(User.email == email))
-    if user is None:
+    if user is None or user.is_demo:
         return None
     settings = get_settings()
     minutes = settings.email_reset_token_minutes

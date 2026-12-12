@@ -260,8 +260,8 @@ def test_resend_is_unavailable_when_delivery_is_disabled(
 
 
 def test_config_says_whether_email_is_sent(client: TestClient) -> None:
-    assert client.get("/api/v1/auth/config").json() == {"email_delivery": True}
+    assert client.get("/api/v1/auth/config").json()["email_delivery"] is True
 
 
 def test_config_without_delivery(delivery_disabled: None, client: TestClient) -> None:
-    assert client.get("/api/v1/auth/config").json() == {"email_delivery": False}
+    assert client.get("/api/v1/auth/config").json()["email_delivery"] is False

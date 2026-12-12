@@ -66,6 +66,16 @@ limiter (`app/core/rate_limit.py`). Two things matter in production:
 > times and confirm the limit still triggers (i.e. the fake IP was ignored). If it
 > doesn't, narrow `--forwarded-allow-ips` or read the platform's trusted header instead.
 
+## Demo accounts
+
+"Try the demo" creates a temporary account per visitor (ADR 0002 "Demo accounts"). Nothing is
+seeded by hand, and `scripts/seed.py` refuses to run in production (the image doesn't contain
+it either).
+
+- **Put Render and Neon in the same region.** Filling a demo takes ~520 round trips to the
+  database: at 1 ms each that's half a second, at 80 ms (another continent) 40 seconds.
+- The per-IP limit has the same dependency on a genuine client IP as the login limits above.
+
 ## Required environment variables (API)
 
 | Variable | Production value |
@@ -77,3 +87,4 @@ limiter (`app/core/rate_limit.py`). Two things matter in production:
 | `REFRESH_COOKIE_SECURE` | `true` (the app refuses to start in production otherwise) |
 | `EMAIL_DELIVERY` | `disabled` for the demo (no email provider, ADR 0002 option C: the UI hides the verify banner, resend and "Forgot your password?"). `smtp` with the localhost default is refused in production |
 | `PUBLIC_APP_URL` | Only when email is sent: the app's public `https://` origin, used in emailed links (refused in production unless `https://`) |
+| `DEMO_MAX_ACCOUNTS` | Optional: how many demo accounts may exist at once (default 50; `0` switches "Try the demo" off) |

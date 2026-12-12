@@ -68,7 +68,9 @@ zero-spend constraint.
 
 ## Data model
 ```
-users(id, email UNIQUE lowercased, password_hash, full_name, theme, accent, email_verified_at NULL, created_at)
+users(id, email UNIQUE lowercased, password_hash, full_name, theme, accent, email_verified_at NULL,
+  is_demo, expires_at NULL, created_at)
+  CHECK is_demo = (expires_at IS NOT NULL): demo accounts always expire, real ones never
   theme enum: light, dark, system (default system)
   accent: palette colour *name* matching ^[a-z][a-z-]{0,19}$ (default "vermilion"); NOT an enum yet
 refresh_tokens(id, user_id, token_hash UNIQUE, expires_at, revoked_at, created_at)
@@ -104,6 +106,7 @@ match_results(id, user_id, resume_version_id, application_id NULL, jd_text, scor
 ## REST API (`/api/v1`)
 ```
 AUTH      POST /auth/register|login|refresh|logout; GET /auth/config
+          POST /auth/demo {} (temporary filled account, signed in; 429 per IP, 503 when full or off)
           POST /auth/verify-email {token}; POST /auth/verify-email/resend (signed in)
           POST /auth/password-reset {email} (202 for any address); POST /auth/password-reset/confirm {token, password}
 USER      GET/PATCH/DELETE /users/me
@@ -210,7 +213,15 @@ jobtrack/
 - Code the landing page renders must not read browser state while rendering: use
   `useHydrated()` or a `useSyncExternalStore` server snapshot. Never put a form in the
   prerendered HTML. Modules it imports also load in Node during the build: no open handles.
-- Demo accounts are per visitor and temporary; the seed script never runs against production.
+- Demo accounts (`app/services/demo/`, ADR 0002 "Demo accounts"): one per visitor, 24 h, deleted
+  when the next demo starts. `history.py` fills both them and the dev seed through the real
+  services, so it must keep working when services change (`tests/test_demo.py`,
+  `tests/test_seed.py`). The seed script never runs against production.
+- Timeline timestamps come from `app/core/clock.py` (`clock.now()`), backdated only inside
+  `use_clock(...)`. It's a ContextVar: never swap a module global for this, other requests run
+  at the same time.
+- Anything that sends email must refuse `user.is_demo`. POST endpoints that set a session need a
+  JSON body, even an empty one (cross-site forms can't send JSON).
 
 ## Git workflow (from Phase 4 onward)
 - The user is the **sole committer**: never add `Co-Authored-By` or "Generated with" lines to commits or PRs.

@@ -234,3 +234,41 @@ expire after 7 days), Gmail's sending limits, and what Google keeps of the messa
 Cloudflare, first try loading the match model from the Hugging Face CDN (check it passes
 COEP/CORS) before splitting files for a Worker: Cloudflare caps a file at 25 MiB and the model
 is 32.4 MiB.
+
+## Demo accounts (Phase 13)
+
+Visitors should see a filled app in one click, without a sign-up. One shared demo login was
+rejected: its password is public, so any visitor could change or delete what the next one
+sees, and blocking that means a special case in every write.
+
+**Decision: a temporary account per visitor** (`app/services/demo/`). `POST /auth/demo`
+creates a user (`is_demo`, `expires_at` 24 hours later), fills it through the ordinary
+services with ~3 months of history, and signs the browser in with an ordinary session. The
+password is random and never shown.
+
+- **Expiry.** The session's refresh token ends with the account instead of after 30 days,
+  and `get_current_user` refuses an expired account even while its access token is valid.
+  Rows are deleted (cascade) when the next demo starts: the free host sleeps, so a scheduled
+  job couldn't be relied on. A CHECK constraint ties `is_demo` to `expires_at`, so a real
+  account can never expire and a demo one always does.
+- **Limits.** 5 demos per IP per 24 hours, and at most 50 at once (`DEMO_MAX_ACCOUNTS`; 0
+  switches the feature off). The per-IP count lives in memory and is lost when the host
+  sleeps; the cap is counted in the database, under an advisory lock so that simultaneous
+  requests can't overshoot it.
+- **At the cap, new demos are refused** (503 with `Retry-After`), and the oldest is *not*
+  deleted: deleting it would let anyone end other visitors' demos by starting new ones. The
+  trade-off is that someone with several addresses can fill the cap for a while.
+- **JSON only.** The endpoint takes an empty JSON object, not an empty body. A plain HTML form
+  on another site could otherwise post to it and swap a visitor's own session for a demo
+  one; browsers send JSON across origins only after a CORS check.
+- **No email.** Addresses are under `.invalid` (RFC 2606: never resolves). Resending a
+  verification is a 403 and no reset token is ever issued. Changing the address isn't
+  possible for any account yet. Deleting one's own demo account works as usual.
+- **All or nothing.** The place is taken in one short transaction and the history written in a
+  second one; if filling fails, the account is removed.
+
+**Cost.** Filling takes about 520 small statements. Measured in the production image against
+a local database: 1.5 s with 1 CPU, 10-16 s with 0.1 CPU (Render free's share), which is why a
+demo gets 26 applications rather than the dev seed's 40. The UI has to show progress. If the
+deployed figure is worse, the alternative is copying a template account with a few
+`INSERT ... SELECT` statements, at the price of a second way to create the data.
