@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     # Shared with the proxy in front of the API, which sends it as X-Origin-Secret; requests
     # without it are refused (app/core/middleware.py). Unset = every request is accepted.
     origin_secret: SecretStr | None = None
+    # Where that proxy puts the visitor's address. Only believed when ORIGIN_SECRET is set, i.e.
+    # when the request provably came through it. It must be a header visitors can't forge.
+    client_ip_header: str = "X-Vercel-Proxied-For"
 
     # ---- Auth
     jwt_secret_key: SecretStr = SecretStr(_DEV_JWT_SECRET)

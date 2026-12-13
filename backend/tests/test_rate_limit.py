@@ -3,9 +3,11 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.core.config import get_settings
 from app.core.errors import RateLimitedError
+from app.core.middleware import ORIGIN_SECRET_HEADER
 from app.core.rate_limit import Limit, SlidingWindowLimiter
 from tests.conftest import DEFAULT_PASSWORD
 
@@ -126,3 +128,66 @@ def test_limits_can_be_disabled(client: TestClient, monkeypatch: pytest.MonkeyPa
     statuses = {client.post(LOGIN, json=attempt).status_code for _ in range(5)}
 
     assert statuses == {401}
+
+
+# --------------------------------------------------------------------------- whose address
+
+SECRET = "Zt4qLw9sXe2RkVb7Nc5JmYh8Ug3PdFa6"
+
+
+@pytest.fixture
+def behind_vercel(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "origin_secret", SecretStr(SECRET))
+
+
+def _sign_in(client: TestClient, attempt: int, **headers: str) -> int:
+    """One sign-in with its own email, so only the per-IP limit can apply."""
+    return client.post(
+        LOGIN,
+        json={"email": f"visitor{attempt}@example.com", "password": "guess"},
+        headers={ORIGIN_SECRET_HEADER: SECRET}
+        | {name.replace("_", "-"): value for name, value in headers.items()},
+    ).status_code
+
+
+@pytest.mark.usefixtures("tight_limits", "behind_vercel")
+def test_forged_addresses_do_not_dodge_the_limit(client: TestClient) -> None:
+    """As seen live: Vercel lets these two through about half the time, never its own one."""
+    statuses = [
+        _sign_in(
+            client,
+            i,
+            X_Forwarded_For=f"203.0.113.{i}",
+            X_Vercel_Forwarded_For=f"203.0.113.{i}",
+            X_Vercel_Proxied_For="198.51.100.7",
+        )
+        for i in range(4)
+    ]
+
+    assert statuses == [401, 401, 401, 429]
+
+
+@pytest.mark.usefixtures("tight_limits", "behind_vercel")
+def test_visitors_behind_the_proxy_are_counted_separately(client: TestClient) -> None:
+    for i in range(3):
+        _sign_in(client, i, X_Vercel_Proxied_For="198.51.100.7")
+
+    assert _sign_in(client, 3, X_Vercel_Proxied_For="198.51.100.7") == 429
+    assert _sign_in(client, 4, X_Vercel_Proxied_For="198.51.100.8") == 401
+
+
+@pytest.mark.usefixtures("tight_limits", "behind_vercel")
+def test_a_missing_address_header_still_limits_and_is_logged(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    statuses = [_sign_in(client, i) for i in range(4)]
+
+    assert statuses == [401, 401, 401, 429]
+    assert "No X-Vercel-Proxied-For header" in caplog.text
+
+
+@pytest.mark.usefixtures("tight_limits")
+def test_the_header_is_ignored_without_a_proxy_to_vouch_for_it(client: TestClient) -> None:
+    statuses = [_sign_in(client, i, X_Vercel_Proxied_For=f"203.0.113.{i}") for i in range(4)]
+
+    assert statuses == [401, 401, 401, 429]

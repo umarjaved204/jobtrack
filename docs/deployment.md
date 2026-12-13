@@ -23,13 +23,15 @@ refuses anything without it ([why](#the-origin-secret)).
 ## Before you start
 
 1. The code to deploy is on `main`, and CI is green.
-2. Make two secrets. Run this twice and keep both somewhere safe, such as a password manager:
+2. Make two secrets, one for `JWT_SECRET_KEY` and one for `ORIGIN_SECRET`. This puts a new one on the
+   clipboard without a trailing line break, which Vercel would reject. Run it once for each, and
+   paste each into a password manager:
 
    ```powershell
-   py -c "import secrets; print(secrets.token_urlsafe(48))"
+   py -c "import secrets; print(secrets.token_urlsafe(48), end='')" | Set-Clipboard
    ```
 
-   One is `JWT_SECRET_KEY`, the other is `ORIGIN_SECRET`. Never commit them or paste them in a chat.
+   Never commit them or paste them in a chat.
 3. Pick a region near your visitors. Neon and Render must be in the **same place**: filling a demo
    makes about 520 round trips to the database, half a second at 1 ms each and 40 seconds at 80 ms.
    Neither region can be changed later.
@@ -139,20 +141,22 @@ curl.exe -i "$app/api/v1/auth/config"
 ```
 
 **The rate limit can't be dodged with a made-up address.** This sends 12 sign-ins, each claiming
-another IP. Expect `401` ten times, then `429`. If all are `401`, the fake address was believed:
+another IP. Expect `401` ten times, then `429`. If all are `401`, a fake address was believed. Repeat
+this now and then: the header it depends on isn't documented ([why](#the-visitors-address)).
 
 ```powershell
 1..12 | ForEach-Object {
   $body = @{ email = "check$_@mailbox-ok.com"; password = "not-a-real-password" } | ConvertTo-Json
-  $fake = @{ "X-Forwarded-For" = "203.0.113.$_" }
+  $ip = "203.0.113.$_"
+  $fake = @{ "X-Forwarded-For" = $ip; "X-Vercel-Forwarded-For" = $ip; "X-Vercel-Proxied-For" = $ip }
   try { (Invoke-WebRequest "$app/api/v1/auth/login" -Method Post -ContentType "application/json" -Body $body -Headers $fake -UseBasicParsing).StatusCode }
   catch { [int]$_.Exception.Response.StatusCode }
 }
 ```
 
 **Visitors are counted separately.** Straight after that, sign in or start a demo from a phone on
-mobile data. If the phone gets "Too many attempts" too, the API sees Vercel's address instead of
-the visitor's.
+mobile data. If the phone gets "Too many attempts" too, the API sees one shared address instead of
+each visitor's.
 
 **By hand:**
 
@@ -178,6 +182,7 @@ If a start takes over 90 seconds, raise `WAKE_BUDGET_MS` in `frontend/src/lib/ap
 | Render log: `ORIGIN_SECRET must be set…`, or another setting named | That variable is missing or too short. |
 | Render log: `unsupported startup parameter in options` | `DATABASE_URL` is Neon's pooled address. Use the direct one. |
 | "This API only answers requests made through the app" on the live site | `ORIGIN_SECRET` differs between Render and Vercel, or Vercel hasn't been redeployed since it was added. |
+| "Can't reach JobTrack", and `/api` answers 502 `TRANSFORM_INVALID_HEADER_VALUE` | `ORIGIN_SECRET` on Vercel contains a line break or another character not allowed in a header. Paste it again, then redeploy. |
 | "Waking the server up" that never ends | `vercel.json` has the wrong address, or the API isn't running: check Render's log. |
 | Vercel build: “broken lockfile” or `ERR_INVALID_THIS` | It used its own old pnpm. Check that the dashboard doesn't override `installCommand` ([why it's set](#vercels-install-command)). |
 | Everything stopped | A free limit was reached (below). |
@@ -203,10 +208,9 @@ Checked in December 2026.
 
 ### The origin secret
 
-Login, sign-up and demo limits count per client IP. The address comes from `X-Forwarded-For`, which
-uvicorn trusts (`--forwarded-allow-ips='*'`, first value). Vercel sets that header to the visitor's
-address, but Render's own URL is public and can't be closed on the free plan. Anyone calling it
-directly could claim a new address each time and never hit a limit.
+Login, sign-up and demo limits count per client IP, which the API learns from a header. Render's own
+URL is public and can't be closed on the free plan, so anyone calling it directly could send any
+header, claim a new address each time and never hit a limit.
 
 So Vercel adds `X-Origin-Secret` ([its documented way](https://vercel.com/docs/routing/rewrites)
 to restrict an origin), and `OriginSecretMiddleware` answers 403 without it. Only `/api/v1/health`
@@ -215,6 +219,25 @@ text `$ORIGIN_SECRET` and is refused like any wrong value.
 
 The limits live in the API's memory, so they reset when it sleeps and assume one instance. Move
 them to Redis before running more.
+
+### The visitor's address
+
+Vercel's docs say `X-Forwarded-For` holds the visitor's address. On the live site (December 2026), a
+forged one got through about half the time, and 22 sign-ins passed before the first block instead
+of 10. We then looked at every header reaching the API that held an IP address:
+
+| Header | Forged by a visitor |
+|---|---|
+| `X-Forwarded-For` (first value) | believed about half the time |
+| `X-Vercel-Forwarded-For` | believed about half the time |
+| `X-Vercel-Proxied-For` | never, in 198 tries (repeated, empty, listed, dropped through `Connection`) |
+| `CF-Connecting-IP`, `True-Client-IP` | hold Vercel's address, so no use here |
+
+So the limits use `X-Vercel-Proxied-For` (`CLIENT_IP_HEADER`), and only when `ORIGIN_SECRET` is set,
+because then the request provably came through Vercel. **Vercel doesn't document that header**, so it
+could change. If it disappears, the limits fall back to `X-Forwarded-For` and the API logs a
+warning. Two limits don't depend on it: 5 sign-ins per email in 5 minutes, and 50 demo accounts at
+once.
 
 ### Nothing is cached
 
