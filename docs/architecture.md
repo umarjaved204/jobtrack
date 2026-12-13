@@ -11,32 +11,28 @@ Browser
   │  https://<app>.vercel.app/...           (one origin for the SPA and the API)
   ▼
 Vercel edge ── static files (`/` is prerendered; client routes fall back to app.html)
-  │  /api/*  (vercel.json rewrite to an external origin; the browser never sees Render)
-  │  sets X-Forwarded-For = <browser IP>                       ⚠ expected: verify (1)
+  │  /api/*  (vercel.json route to Render; the browser never sees it)
+  │  sets X-Forwarded-For = <browser IP> and X-Origin-Secret
   ▼
 Render load balancer
-  │  appends the IP it received the request from (a Vercel egress IP)  ⚠ verify (1)
-  │  X-Forwarded-For: <browser IP>, <vercel IP>
+  │  may append the IP it received the request from (Vercel's)
   ▼
 uvicorn (--proxy-headers --forwarded-allow-ips='*') ──► FastAPI
   │  request.client.host := LEFTMOST X-Forwarded-For entry    ✔ checked in uvicorn's source
   ▼
-Neon PostgreSQL: pooled endpoint for the app, direct endpoint for Alembic migrations
+Neon PostgreSQL (direct endpoint; the API keeps its own small pool)
 ```
 
 Same-origin means the refresh cookie is first-party (`SameSite=Strict` works) and the API
 needs no CORS in production.
 
 **Who sets `X-Forwarded-For`, and why it matters.** The rate limiter keys on
-`request.client.host`. With `--forwarded-allow-ips='*'`, uvicorn trusts every hop and
-returns the **leftmost** entry, which is exactly the one a client can forge. That's only
-safe if Vercel **overwrites** any client-supplied `X-Forwarded-For` with the real browser IP.
-
-(1) Not yet verified: Vercel's and Render's exact header behaviour. Test after the first
-deploy (Phase 13): send `X-Forwarded-For: 1.2.3.4` to the deployed login endpoint
-repeatedly. If the limit doesn't trigger, the header is spoofable; fix it by restricting
-`--forwarded-allow-ips` or by keying on a platform header that clients can't set.
-Details: [deployment.md](./deployment.md#client-ip-for-rate-limiting).
+`request.client.host`. With `--forwarded-allow-ips='*'`, uvicorn trusts every hop and returns the
+**leftmost** entry, which a client calling Render directly could forge. So the API answers only
+requests carrying the secret header that Vercel adds (`app/core/middleware.py`), and Vercel sets
+the leftmost entry to the visitor's IP. Vercel documents that it overwrites the header behind
+another proxy but doesn't say so for a direct visitor, so the guide tests it on the live site.
+Setup and reasons: [deployment.md](./deployment.md#the-origin-secret).
 
 ### Local development
 

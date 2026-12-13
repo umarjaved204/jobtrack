@@ -193,7 +193,7 @@ jobtrack/
 12. Email verification + password reset (done; branch `phase-12-email-flows`; ADR 0002 "Email
     verification and password reset"): no provider on deploy (option C), proven with Mailpit + e2e
 13. Deploy (in progress; branch `phase-13-deploy`): prerendered landing page (done), per-visitor
-    demo accounts (done), cold start (done), deploy config and guide, go live, README with screenshots,
+    demo accounts (done), cold start (done), deploy config and guide (done), go live, README with screenshots,
     architecture diagram, GIF, "what I learned"
 
 ## Local dev notes
@@ -226,6 +226,10 @@ jobtrack/
   after a 502/504 unless it's added to `REPEATABLE_POSTS`, and only if running twice is harmless.
   Show `ServerWakingNotice` only where someone is waiting. Anything that starts a session calls
   `finishSessionCheck` first: the sign-in pages can open before the session check has answered.
+- Deploy (docs/deployment.md): production requires `ORIGIN_SECRET`; Vercel sends it as
+  `X-Origin-Secret` and `app/core/middleware.py` refuses requests without it (per-IP limits trust
+  `X-Forwarded-For`). Only `/health` is exempt. Every API response is `no-store` unless it sets
+  its own `Cache-Control`. `vercel.json` is checked by `src/app/vercel-config.test.ts`.
 - Timeline timestamps come from `app/core/clock.py` (`clock.now()`), backdated only inside
   `use_clock(...)`. It's a ContextVar: never swap a module global for this, other requests run
   at the same time.
@@ -257,7 +261,7 @@ jobtrack/
   token families (one per login), reuse after a 10 s grace window revokes that family only.
 - Enum changes need a hand-written migration: Alembic autogenerate ignores CHECK constraints.
 - DB: `pool_pre_ping`, connect timeout, `statement_timeout` via libpq `options` (`app/db/session.py`).
-  Neon: app uses the pooled URL, Alembic uses `MIGRATION_DATABASE_URL` (direct). See `docs/deployment.md`.
+  Neon: the *direct* URL for everything (its pooler rejects our `options`). See `docs/deployment.md`.
 - pytest reports coverage (pytest-cov).
 - Rate limiting: `app/core/rate_limit.py` (in-process sliding window; single instance only).
   Tests reset it via an autouse fixture. Before public deploy: verify client IP isn't spoofable (docs/deployment.md).

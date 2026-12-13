@@ -188,7 +188,7 @@ This is intentional; see [ADR 0002](docs/adr/0002-authentication.md).
 
 ### Known limitations and optional work
 
-- **Rate limiting** on login/register: backend (Phase 3, in-process, single instance) and UI countdown from `Retry-After` (Phase 5). Verify client-IP handling before the public deploy (see deployment notes).
+- **Rate limiting** on login/register: backend (Phase 3, in-process, single instance) and UI countdown from `Retry-After` (Phase 5). The client IP can be trusted only because the API refuses requests that skip Vercel ([how](docs/deployment.md#the-origin-secret)).
 - **Kanban drag tests**: the Playwright pipeline flow covers a real pointer drag between columns (past the 5 px threshold) and keyboard moves (Space, arrow, Space), including one ArrowRight from Wishlist moving exactly one column, all checked after a reload. Still checked by hand only: reordering within a column, touch press-and-hold (250 ms) versus swipe-to-scroll, the drop animation with `prefers-reduced-motion`, and auto-scroll near the board edges. Unit tests cover the drop maths and the keyboard's column-to-column targeting; jsdom tests cover keyboard pick-up/drop/cancel, the "Move to…" menu and failures.
 - **Source filter options** come from the board data (every application), since there's no endpoint listing sources. A small `GET /applications/sources` would avoid fetching the board in table view.
 - **Reminders are in-app only**: they show on the application, the calendar and the dashboard. Nothing is emailed or pushed.
