@@ -167,7 +167,8 @@ each visitor's.
 - [ ] A match runs, and `crossOriginIsolated` in the browser console is `true`.
 
 **A cold start.** Leave the site alone for 20 minutes, then time the first request and note its
-status and type. Render doesn't document what a request gets during a start:
+status and type. Render doesn't document what a request gets during a start; here it was held, then
+answered `200` after 28 seconds:
 
 ```powershell
 curl.exe -s -o NUL -w "%{http_code} %{content_type} %{time_total}s\n" "$app/api/v1/auth/config"

@@ -1,6 +1,6 @@
 # Architecture
 
-_Filled in as the system takes shape; a diagram arrives in Phase 13._
+The short version, with a diagram, is in the [README](../README.md#how-it-fits-together).
 
 ## Request flow
 
@@ -71,7 +71,8 @@ waking it while the visitor reads. No service pings the API to keep it up: that 
 monthly free hours to hide the problem.
 
 **Requests** (`src/lib/api/wake.ts`, wrapped around `fetch` for the API client and the session).
-Render doesn't document what a request gets during a start, so each case is handled:
+Render doesn't document what a request gets during a start. On the live site it held the request and
+answered after 28 s (measured twice, December 2026). Each case is handled, since that could change:
 
 | What comes back | What happens |
 |---|---|

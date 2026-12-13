@@ -192,9 +192,10 @@ jobtrack/
     Playwright flows (pipeline, match), coverage floors, e2e and docker CI jobs
 12. Email verification + password reset (done; branch `phase-12-email-flows`; ADR 0002 "Email
     verification and password reset"): no provider on deploy (option C), proven with Mailpit + e2e
-13. Deploy (in progress; branch `phase-13-deploy`): prerendered landing page (done), per-visitor
-    demo accounts (done), cold start (done), deploy config and guide (done), go live, README with screenshots,
-    architecture diagram, GIF, "what I learned"
+13. Deploy (done): live at https://jobtrack-rouge.vercel.app (API: jobtrack-491i.onrender.com, database
+    on Neon), prerendered landing page, per-visitor demo accounts, cold starts, origin secret and
+    unforgeable client IP, docs/deployment.md, README with screenshots and "What I learned".
+    Merging to `main` deploys both: Vercel at once, Render after CI passes.
 
 ## Local dev notes
 - Windows dev machine. `uv` may not be on PATH; `py -m uv ...` works as a fallback.
