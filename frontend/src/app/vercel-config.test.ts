@@ -4,6 +4,7 @@ import packageJson from '../../package.json?raw';
 import vercelJson from '../../vercel.json?raw';
 
 type Config = {
+  installCommand: string;
   routes: {
     src: string;
     dest: string;
@@ -49,6 +50,13 @@ describe('the /api proxy on Vercel', () => {
     const rule = config.headers.find(({ source }) => source === '/api/(.*)');
     expect(rule?.headers).toContainEqual({ key: 'x-vercel-enable-rewrite-caching', value: '0' });
   });
+});
+
+it('installs with the pnpm version package.json names: Vercel would guess an old one', () => {
+  const { packageManager } = JSON.parse(packageJson) as { packageManager: string };
+  expect(packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+$/);
+  expect(config.installCommand).toContain("require('./package.json').packageManager");
+  expect(config.installCommand).toContain('--frozen-lockfile');
 });
 
 it('pins the Node major: Vercel would otherwise build with its newest', () => {
