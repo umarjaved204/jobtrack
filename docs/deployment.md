@@ -93,10 +93,9 @@ Dashboards change: button names below may differ a little from what you see.
 
 ## 3. Point the app at the API
 
-In `frontend/vercel.json`, replace `replace-with-your-render-url.invalid` with the Render host
-(keep `https://` and `/api/$1`). Commit it and get it onto `main`. The address isn't a secret. The
-placeholder can't resolve, so forgetting this step fails safely instead of sending passwords to
-someone else's server.
+In `frontend/vercel.json`, the `/api` route's `dest` holds the Render host. Replace it with yours
+(keep `https://` and `/api/$1`), commit it and get it onto `main`. The address isn't a secret. It must
+be **your** service: sign-ins and passwords are sent there, along with your `ORIGIN_SECRET`.
 
 ## 4. Vercel: the app
 
