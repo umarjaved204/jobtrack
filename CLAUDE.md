@@ -227,8 +227,9 @@ jobtrack/
   Show `ServerWakingNotice` only where someone is waiting. Anything that starts a session calls
   `finishSessionCheck` first: the sign-in pages can open before the session check has answered.
 - Deploy (docs/deployment.md): production requires `ORIGIN_SECRET`; Vercel sends it as
-  `X-Origin-Secret` and `app/core/middleware.py` refuses requests without it (per-IP limits trust
-  `X-Forwarded-For`). Only `/health` is exempt. Every API response is `no-store` unless it sets
+  `X-Origin-Secret` and `app/core/middleware.py` refuses requests without it. Only `/health` is
+  exempt. Per-IP limits use `_client_ip` (`X-Vercel-Proxied-For`): never `X-Forwarded-For` or
+  `request.client`, which were forged on the live site. Every API response is `no-store` unless it sets
   its own `Cache-Control`. `vercel.json` is checked by `src/app/vercel-config.test.ts`.
 - Timeline timestamps come from `app/core/clock.py` (`clock.now()`), backdated only inside
   `use_clock(...)`. It's a ContextVar: never swap a module global for this, other requests run
@@ -264,7 +265,7 @@ jobtrack/
   Neon: the *direct* URL for everything (its pooler rejects our `options`). See `docs/deployment.md`.
 - pytest reports coverage (pytest-cov).
 - Rate limiting: `app/core/rate_limit.py` (in-process sliding window; single instance only).
-  Tests reset it via an autouse fixture. Before public deploy: verify client IP isn't spoofable (docs/deployment.md).
+  Tests reset it via an autouse fixture. Client IP: `_client_ip` in `api/v1/auth.py` (docs/deployment.md "The visitor's address").
 - pytest turns *every* warning into an error (`filterwarnings = ["error"]`).
 - Ownership: every query filters by `user_id`; other users' rows are 404, never 403.
 - Kanban: positions are floats 1024 apart; client sends the midpoint on drop; the server

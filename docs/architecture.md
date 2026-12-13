@@ -12,13 +12,13 @@ Browser
   ▼
 Vercel edge ── static files (`/` is prerendered; client routes fall back to app.html)
   │  /api/*  (vercel.json route to Render; the browser never sees it)
-  │  sets X-Forwarded-For = <browser IP> and X-Origin-Secret
+  │  sets X-Vercel-Proxied-For = <browser IP> and X-Origin-Secret
   ▼
 Render load balancer
   │  may append the IP it received the request from (Vercel's)
   ▼
 uvicorn (--proxy-headers --forwarded-allow-ips='*') ──► FastAPI
-  │  request.client.host := LEFTMOST X-Forwarded-For entry    ✔ checked in uvicorn's source
+  │  rate limits use X-Vercel-Proxied-For, never X-Forwarded-For (it can be forged)
   ▼
 Neon PostgreSQL (direct endpoint; the API keeps its own small pool)
 ```
@@ -26,13 +26,12 @@ Neon PostgreSQL (direct endpoint; the API keeps its own small pool)
 Same-origin means the refresh cookie is first-party (`SameSite=Strict` works) and the API
 needs no CORS in production.
 
-**Who sets `X-Forwarded-For`, and why it matters.** The rate limiter keys on
-`request.client.host`. With `--forwarded-allow-ips='*'`, uvicorn trusts every hop and returns the
-**leftmost** entry, which a client calling Render directly could forge. So the API answers only
-requests carrying the secret header that Vercel adds (`app/core/middleware.py`), and Vercel sets
-the leftmost entry to the visitor's IP. Vercel documents that it overwrites the header behind
-another proxy but doesn't say so for a direct visitor, so the guide tests it on the live site.
-Setup and reasons: [deployment.md](./deployment.md#the-origin-secret).
+**The visitor's address.** Rate limits need an address that can't be forged. `X-Forwarded-For` isn't
+one: on the live site Vercel passed on a forged value about half the time. So the API answers only
+requests carrying the secret header that Vercel adds (`app/core/middleware.py`), and takes the
+address from Vercel's `X-Vercel-Proxied-For` (`_client_ip` in `app/api/v1/auth.py`). What was
+measured, and the risk of relying on an undocumented header:
+[deployment.md](./deployment.md#the-visitors-address).
 
 ### Local development
 

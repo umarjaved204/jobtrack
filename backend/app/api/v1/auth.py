@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response, status
@@ -26,6 +27,8 @@ from app.services import auth as auth_service
 from app.services import password_reset, verification
 from app.services.demo import accounts as demo_accounts
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
@@ -43,8 +46,15 @@ def _start_session(db: DbSession, response: Response, user: User) -> AuthRespons
 
 
 def _client_ip(request: Request) -> str:
-    # Behind Render/Vercel this is the real client only because uvicorn runs with
-    # --proxy-headers; see docs/deployment.md ("Client IP for rate limiting").
+    """The visitor's address, for rate limits. In production only Vercel can reach this API
+    (OriginSecretMiddleware), but it passes on a forged X-Forwarded-For about half the time, so
+    its own header is used instead: docs/deployment.md "The visitor's address"."""
+    settings = get_settings()
+    if settings.origin_secret is not None:
+        address = request.headers.get(settings.client_ip_header)
+        if address:
+            return address
+        logger.warning("No %s header: per-IP limits can be dodged", settings.client_ip_header)
     return request.client.host if request.client else "unknown"
 
 
