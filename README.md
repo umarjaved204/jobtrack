@@ -2,11 +2,28 @@
 
 > A job application tracker with a kanban pipeline, analytics, and an AI resume-vs-job-description match score.
 
-🚧 **Work in progress.** Built phase by phase; see the [roadmap](#roadmap).
+**[Try it live](https://jobtrack-rouge.vercel.app)** and choose **Try the demo**: you get your own
+account filled with three months of example data, with no sign-up. It runs on free hosting that
+sleeps when nobody’s using it, so the first visit of the day can take up to a minute to start.
 
-<!-- Screenshots, demo GIF and live link land in Phase 13. -->
+![A visitor starts the demo, looks at the dashboard, then drags a card to Offer on the board, where an “Offer” stamp lands with confetti](docs/screenshots/demo.webp)
 
-## Features (planned)
+## Screenshots
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.webp">
+  <img src="docs/screenshots/dashboard-light.webp" alt="The dashboard: 35 applications sent, 20 active, a 17% interview rate and one offer, above a weekly chart and a list of what’s coming up">
+</picture>
+
+| The board, night edition | The resume match |
+|---|---|
+| ![The kanban board in the dark theme, with columns from Wishlist to Offer](docs/screenshots/board-dark.webp) | ![A match score of 60 out of 100 with the lines of the resume that support it](docs/screenshots/match-light.webp) |
+
+| The calendar | On a phone |
+|---|---|
+| ![A month of interviews, assessments and follow-ups, with one day open beside it](docs/screenshots/calendar-light.webp) | <img src="docs/screenshots/phone-dashboard.webp" width="48%" alt="The dashboard on a phone"> <img src="docs/screenshots/phone-board.webp" width="48%" alt="The board on a phone, in the dark theme"> |
+
+## Features
 
 - **Pipeline**: drag-and-drop kanban across 7 stages, with every status change logged to a timeline
 - **Table view**: search, filter, sort and paginate applications
@@ -28,12 +45,66 @@
 | Tooling  | uv, pnpm, Ruff, mypy, ESLint, Prettier, pytest, Vitest, MSW, Playwright, Storybook, pre-commit, GitHub Actions |
 | Deploy   | Vercel (frontend) · Render (API) · Neon (Postgres) |
 
+## How it fits together
+
+```mermaid
+flowchart LR
+    subgraph browser["Visitor’s browser"]
+        app["React app"]
+        model["Match model<br/>(Web Worker)"]
+        model <--> app
+    end
+    subgraph vercel["Vercel"]
+        files["Built app and<br/>model files"]
+        proxy["/api proxy<br/>adds a secret header"]
+    end
+    api["FastAPI<br/>on Render"]
+    db[("Postgres<br/>on Neon")]
+
+    app -- "loads" --> files
+    app -- "/api/v1" --> proxy
+    proxy --> api
+    api --> db
+```
+
+- The browser only ever talks to one address, so the sign-in cookie stays first-party.
+- The API refuses requests that skip Vercel ([why](docs/deployment.md#the-origin-secret)).
+- The match model runs on the visitor’s device. The server does the scoring.
+
+More in [docs/architecture.md](docs/architecture.md), and the steps to host your own copy in
+[docs/deployment.md](docs/deployment.md).
+
+## What I learned
+
+**Passing tests didn’t mean the live site was safe.** I limit how often one person can try to sign
+in, and I count people by their IP address. All my tests passed. Then I tried to cheat on the real
+site by sending a fake address, and it worked about half the time: 22 attempts got through before
+the first block, when the limit is 10. My code did what I told it to. I was just trusting a value that
+visitors could change. Now I try to break the live site too, not only the copy on my laptop.
+
+**A limit can lead to a better idea.** I wanted the resume match to run on my server, but the free one
+was about three times too slow. Paying for a faster one wasn’t an option, so I moved the AI model into
+the visitor’s browser. It turned out better: it costs nothing to run, and your resume is never
+sent to an AI company.
+
+**Tiny details can cause strange bugs.** On the board, the first arrow key press sometimes did nothing.
+The cause was that I tilt a card by 2 degrees when you pick it up, because it looks nice. That moved
+its edge by about 3 pixels, enough for the board to think it was still in the same column. I only
+found it by testing in a real browser.
+
+**Waiting is part of the design.** Free hosting falls asleep, and waking it up takes a while. I couldn’t
+remove the wait, but I could stop it feeling broken. The page opens straight away, tells you what’s
+happening, and carries on by itself when the server is ready.
+
+**What I’d do differently:** put it online in the first week, even as an almost empty page. I left that
+until the end, and then met several surprises in one day.
+
 ## Repository layout
 
 ```
 frontend/   React SPA (Vite)
 backend/    FastAPI app (uv project)
-docs/       Architecture notes and ADRs
+docs/       Architecture, deployment guide, decision records (ADRs), screenshots
 ```
 
 ## Running locally
@@ -112,9 +183,9 @@ cd backend && uv run pre-commit install
 
 | Layer | What it covers | Size |
 |---|---|---|
-| Backend: pytest + httpx against real Postgres | services, API, migrations (up, down, up), auth races, match scoring and calibration | 476 tests, 96.75% line + branch coverage |
-| Frontend: Vitest + Testing Library (jsdom), MSW as the network | components, pages through the real routes and guards, data layer, design-token contrast | 1,089 tests; 93.7% statements, 87.4% branches |
-| End to end: Playwright, Chromium | sign-up, a real pointer drag and a keyboard move on the board, saved after reload; the AI match in the cross-origin isolated production build | 3 flows |
+| Backend: pytest + httpx against real Postgres | services, API, migrations (up, down, up), auth races, match scoring and calibration | 576 tests, 97% line + branch coverage |
+| Frontend: Vitest + Testing Library (jsdom), MSW as the network | components, pages through the real routes and guards, data layer, design-token contrast | 1,205 tests; 94% statements, 87.8% branches |
+| End to end: Playwright, Chromium | sign-up, a real pointer drag and keyboard moves on the board; the AI match in the production build; the demo, also while the server wakes; emailed links; sessions; the landing page without JavaScript | 9 tests |
 | Images | backend migrates and is ready; nginx image sends COOP/COEP and serves the model | smoke script |
 
 CI (GitHub Actions) runs four jobs on every pull request and on `main`: **backend** (Ruff,
@@ -184,7 +255,7 @@ This is intentional; see [ADR 0002](docs/adr/0002-authentication.md).
 | 10 | Redesign to the “broadsheet” mockups (every page, light and night), offer ink-stamp celebration, animated funnel, ⌘K palette; Settings (name, theme and accent, data export as JSON or CSV, delete account); empty, loading and error states; accessibility (axe scan, dialogs return focus, names that match the visible text) and phone layouts | ✅ |
 | 11 | Playwright flows (sign-up and board drag/keyboard moves; the AI match in the isolated production build), coverage floors in CI, e2e and Docker image jobs; found and fixed a board bug (a card picked up during the page transition landed one column off) | ✅ |
 | 12 | Email verification and password reset: single-use hashed tokens in the link’s fragment, spent only by POST; a non-blocking “confirm your email” banner; reset requests that never reveal whether an account exists; a reset signs out every device and tab; tested end to end against real email in Mailpit | ✅ |
-| 13 | Deploy, demo accounts, screenshots, write-up | ⏳ |
+| 13 | Live on free plans: prerendered landing page, a temporary demo account per visitor, cold starts explained and waited out, an API that only answers through its proxy, rate limits tested against forged addresses on the live site; deployment guide, screenshots and this write-up | ✅ |
 
 ### Known limitations and optional work
 
@@ -205,8 +276,8 @@ This is intentional; see [ADR 0002](docs/adr/0002-authentication.md).
 - **Dashboard bundle**: Recharts makes the lazy `/dashboard` chunk ~116 KB gzip (the main bundle is unaffected). If first paint matters later, the chart can become its own lazy chunk so the figures show first.
 - **Cross-tab sessions** use the Web Locks API, which needs a secure context (HTTPS or `localhost`). Opening the dev server from another device via a LAN IP uses the fallback path; see ADR 0002.
 - **Email addresses**: format is checked on client and server, and sign-up rejects domains that DNS confirms can't receive mail (typos like `gmial.com`). A verification link proves the inbox, but confirming is optional: the app works either way.
-- **Demo accounts** are temporary: “Try the demo” gives each visitor their own filled account, deleted after 24 hours, and signing out of one is final. Creating it takes 10–16 s on a 0.1 CPU host (measured locally with that limit). See ADR 0002 “Demo accounts”.
-- **Cold starts**: the free API host sleeps after 15 idle minutes and takes about a minute to wake. Pages still open, the app says why it’s waiting, and it carries on by itself ([how](docs/architecture.md#cold-starts)). What the host answers during a start is undocumented, so this is tested against simulated answers until the deploy.
+- **Demo accounts** are temporary: “Try the demo” gives each visitor their own filled account, deleted after 24 hours, and signing out of one is final. Creating one took about 5 s on the live site. See ADR 0002 “Demo accounts”.
+- **Cold starts**: the free API host sleeps after 15 idle minutes and takes a while to wake: about 28 s when measured on the live site, though Render warns of 50 s or more. Pages still open, the app says why it’s waiting, and it carries on by itself ([how](docs/architecture.md#cold-starts)).
 - **The deployed demo sends no email** (zero spend, and the free host blocks SMTP): it hides the verify banner and “Forgot your password?”. Run it locally with Mailpit to try both flows. See ADR 0002 “Provider for the deployed demo”.
 
 See [docs/adr/0002-authentication.md](docs/adr/0002-authentication.md), [docs/adr/0003-kanban-drag-and-drop.md](docs/adr/0003-kanban-drag-and-drop.md), [docs/adr/0004-resume-matching-local-embeddings.md](docs/adr/0004-resume-matching-local-embeddings.md) and [docs/deployment.md](docs/deployment.md).
