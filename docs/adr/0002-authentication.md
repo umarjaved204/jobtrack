@@ -272,7 +272,9 @@ working, and opens the dashboard. A page rather than a button's action: the link
 prerendered landing page before any JavaScript. Opening a URL therefore creates an account, so:
 
 - signed-in visitors are redirected to their dashboard first (the sign-in pages' route guard),
-  and a link can't replace anyone's session;
+  and a link can't replace anyone's session. The guard stops waiting for a slow session check
+  after a second, so starting the demo waits for the check too (docs/architecture.md "Cold
+  starts");
 - leaving the page aborts the request, so a late answer can't replace a newer session;
 - `robots.txt` disallows `/demo`, and the per-IP limit covers everything else.
 

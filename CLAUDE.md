@@ -193,7 +193,7 @@ jobtrack/
 12. Email verification + password reset (done; branch `phase-12-email-flows`; ADR 0002 "Email
     verification and password reset"): no provider on deploy (option C), proven with Mailpit + e2e
 13. Deploy (in progress; branch `phase-13-deploy`): prerendered landing page (done), per-visitor
-    demo accounts, cold start, deploy config and guide, go live, README with screenshots,
+    demo accounts (done), cold start (done), deploy config and guide, go live, README with screenshots,
     architecture diagram, GIF, "what I learned"
 
 ## Local dev notes
@@ -221,6 +221,11 @@ jobtrack/
   server as "yes" (the opposite of `useEmailDelivery()`), since the landing page is prerendered
   with the link. Check `user.is_demo` before any UI about email or signing back in. Tests:
   `demoUser` and `mockAuthBackend({ demoAccounts })`.
+- Cold starts (docs/architecture.md "Cold starts"): all API traffic goes through `server.fetch`
+  (`lib/api/wake.ts`), which resends while the host wakes the API. A new POST is never resent
+  after a 502/504 unless it's added to `REPEATABLE_POSTS`, and only if running twice is harmless.
+  Show `ServerWakingNotice` only where someone is waiting. Anything that starts a session calls
+  `finishSessionCheck` first: the sign-in pages can open before the session check has answered.
 - Timeline timestamps come from `app/core/clock.py` (`clock.now()`), backdated only inside
   `use_clock(...)`. It's a ContextVar: never swap a module global for this, other requests run
   at the same time.

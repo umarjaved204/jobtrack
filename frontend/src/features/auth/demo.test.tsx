@@ -60,7 +60,9 @@ describe('starting the demo', () => {
     renderApp('/demo');
 
     await findPageHeading('Setting up your demo');
-    expect(screen.getByRole('status')).toHaveTextContent('This takes up to 20 seconds');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Filling your demo takes up to 20 seconds',
+    );
 
     await waitFor(() => expect(reached).toBe(true));
     act(() => finish());

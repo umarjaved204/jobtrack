@@ -45,7 +45,14 @@ connection wakes it, usually in well under a second.
   doesn't count against it. It stops a runaway query from tying up a connection.
   Migrations deliberately run **without** it (index builds can be slow).
 - **Render's free tier also sleeps** (after ~15 min without traffic), so the first request
-  after a long idle period can take tens of seconds. That's Render's cold start, not the DB.
+  after a long idle period takes about a minute. That's Render's cold start, not the DB. The
+  app explains the wait and resends what is safe to resend (docs/architecture.md "Cold starts").
+
+> ⚠️ **Check once deployed:** Render doesn't document what an API request gets during a start
+> (held, an HTML page or an error). Leave the API alone for 20 minutes, then time the first
+> request and note its status and type:
+> `curl -s -o /dev/null -w "%{http_code} %{content_type} %{time_total}s\n" https://<app>/api/v1/health`
+> If a start takes longer than 90 s, raise `WAKE_BUDGET_MS` in `frontend/src/lib/api/wake.ts`.
 
 ## Client IP for rate limiting
 

@@ -12,6 +12,7 @@ import { Outlet, ScrollRestoration, useLocation, useNavigation } from 'react-rou
 import { CommandPalette } from '@/app/command-palette/command-palette';
 import { isApplePlatform } from '@/app/command-palette/commands';
 import { usePaletteShortcut } from '@/app/command-palette/use-palette-shortcut';
+import { ServerWakingNotice } from '@/components/server-waking-notice';
 import { SkipLink } from '@/components/skip-link';
 import { OfferCelebration } from '@/features/applications/offer-celebration/offer-celebration';
 import { DemoBanner } from '@/features/auth/demo-banner';
@@ -90,6 +91,8 @@ function AppShell() {
       <Masthead apple={apple} onOpenPalette={() => setPaletteOpen(true)} />
       <DemoBanner />
       <VerifyEmailBanner />
+      {/* Back after the server fell asleep (a closed laptop): saving or loading is slow. */}
+      <ServerWakingNotice className="mx-auto w-full max-w-page page-gutter pt-4" />
 
       <main
         id="main"

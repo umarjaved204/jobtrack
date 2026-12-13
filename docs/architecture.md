@@ -67,6 +67,40 @@ check it. The dev server doesn't prerender.
 - *The saved theme's menu icon.* Hydration starts from the defaults and then re-renders. The
   colours are already right: the pre-paint script sets them before the first paint.
 
+## Cold starts
+
+Render's free plan stops the API after 15 minutes without traffic, and the next request starts
+it again, which takes [about a minute](https://render.com/docs/free). The landing page doesn't
+wait for the API, and the two requests it sends anyway (session check, `/auth/config`) begin
+waking it while the visitor reads. No service pings the API to keep it up: that would spend the
+monthly free hours to hide the problem.
+
+**Requests** (`src/lib/api/wake.ts`, wrapped around `fetch` for the API client and the session).
+Render doesn't document what a request gets during a start, so each case is handled:
+
+| What comes back | What happens |
+|---|---|
+| Nothing yet (the request is held) | Wait for it. |
+| The host's loading page (HTML), or a bare 503 | The API never saw the request: resend any request, every 3 s. |
+| A bare 502 or 504 | The API may have run it (Vercel stops waiting after [120 s](https://vercel.com/docs/limits)): resend only GETs and sign-in, refresh and sign-out, which are harmless twice. |
+| JSON, a file or an empty answer | That's the API, including its own 503s: never resent. |
+
+Resending stops after 90 s with a 504 that TanStack Query doesn't retry.
+
+**The wait is explained where someone is waiting** (`ServerWakingNotice`): the demo page, a
+submitted sign-in or sign-up form, a bookmarked page loading, and the app after a long break.
+Never to someone just reading the landing page. It shows after 4 s without an answer, or as soon
+as the host answers instead. A server that answered in the last 15 minutes can't be asleep, so
+a request that is merely slow (filling a demo) doesn't show it.
+
+**The sign-in pages don't wait for the session check** longer than 1 s (`guards.ts`). Otherwise
+"Try the demo" would seem to do nothing for a minute. Two rules keep that safe:
+
+- Signing in, signing up and starting a demo wait for the check themselves, so its late answer
+  can't overwrite the new user and nobody's session is replaced by a demo.
+- If the check then finds a signed-in visitor, `SignedInRedirect` forwards them. On a slow
+  connection they may see the form for a moment first.
+
 ## Domain enums
 
 Python `StrEnum`s in `backend/app/models/enums.py` are the single source of truth. They're

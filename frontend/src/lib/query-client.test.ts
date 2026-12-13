@@ -10,6 +10,10 @@ describe('shouldRetry', () => {
     expect(shouldRetry(2, new ApiError(503, 'Unavailable'))).toBe(false);
   });
 
+  it('does not repeat a 504: the API client already waited for the server', () => {
+    expect(shouldRetry(0, new ApiError(504, 'x'))).toBe(false);
+  });
+
   it.each([400, 401, 403, 404, 409, 422, 429])('never retries %i', (status) => {
     expect(shouldRetry(0, new ApiError(status, 'x'))).toBe(false);
   });

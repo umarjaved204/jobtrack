@@ -1,6 +1,7 @@
 import type { AuthResponse } from '@/types/auth';
 
 import { ApiError } from './errors';
+import { server } from './wake';
 
 /*
  * Access-token session for one tab (design: docs/adr/0002-authentication.md).
@@ -55,7 +56,7 @@ export type AuthChannel = {
 };
 
 export type SessionDeps = {
-  fetch: typeof globalThis.fetch;
+  fetch: (url: string, init?: RequestInit) => Promise<Response>;
   locks: LockManagerLike | null;
   channel: AuthChannel | null;
   /** Monotonic milliseconds (performance.now in the browser). */
@@ -223,7 +224,7 @@ function browserLocks(): LockManagerLike | null {
 
 /** The app's session (one per tab). */
 export const session = createSessionManager({
-  fetch: (...args) => globalThis.fetch(...args),
+  fetch: server.fetch,
   locks: browserLocks(),
   channel: browserAuthChannel(),
   now: () => performance.now(),

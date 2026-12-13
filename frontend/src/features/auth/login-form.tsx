@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
 
+import { ServerWakingNotice } from '@/components/server-waking-notice';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
@@ -65,13 +66,16 @@ function LoginForm({ next }: { next: string }) {
           Forgot your password?
         </Link>
       )}
-      <Button type="submit" size="lg" disabled={isSubmitting || alert.isWaiting} className="mt-1">
-        {isSubmitting
-          ? 'Signing in…'
-          : alert.isWaiting
-            ? `Try again in ${alert.waitSeconds}s`
-            : 'Sign in'}
-      </Button>
+      <div className="mt-1 grid">
+        <Button type="submit" size="lg" disabled={isSubmitting || alert.isWaiting}>
+          {isSubmitting
+            ? 'Signing in…'
+            : alert.isWaiting
+              ? `Try again in ${alert.waitSeconds}s`
+              : 'Sign in'}
+        </Button>
+        {isSubmitting && <ServerWakingNotice className="mt-4" />}
+      </div>
     </form>
   );
 }

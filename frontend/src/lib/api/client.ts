@@ -1,5 +1,6 @@
 import { ApiError } from './errors';
 import { API_BASE, session as defaultSession, type SessionManager } from './session';
+import { server } from './wake';
 
 export type RequestOptions = {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -11,7 +12,7 @@ export type RequestOptions = {
 /** A file from the API: its bytes and the name the server suggests (Content-Disposition). */
 export type Download = { blob: Blob; filename: string | null };
 
-type FetchFn = typeof globalThis.fetch;
+type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 type SessionLike = Pick<SessionManager, 'getAccessToken' | 'needsRefresh' | 'refresh' | 'end'>;
 
 /**
@@ -137,5 +138,5 @@ export function filenameFrom(disposition: string | null): string | null {
 
 export const api = createApiClient({
   session: defaultSession,
-  fetch: (...args) => globalThis.fetch(...args),
+  fetch: server.fetch,
 });
