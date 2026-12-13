@@ -100,23 +100,23 @@ be **your** service: sign-ins and passwords are sent there, along with your `ORI
 ## 4. Vercel: the app
 
 1. Sign up at [vercel.com](https://vercel.com) with GitHub on the free **Hobby** plan, and import
-   the repository.
+   the repository. Vercel also detects the backend and offers to host both: choose **Import single
+   project** for `frontend`.
 2. Set:
 
    | Setting | Value |
    |---|---|
    | Root Directory | `frontend` |
    | Framework Preset | Vite |
-   | Build command, output directory | leave the defaults (`pnpm build`, `dist`) |
+   | Install and build commands | leave them: `vercel.json` sets both |
 
-3. Add the environment variables **before** the first deploy:
+3. Add the environment variable **before** the first deploy:
 
    | Variable | Environments | Value |
    |---|---|---|
    | `ORIGIN_SECRET` | Production only | the same second secret as on Render |
-   | `ENABLE_EXPERIMENTAL_COREPACK` | all | `1` (uses the pnpm version in `package.json`) |
 
-   Choose the secret type for `ORIGIN_SECRET`. A changed variable only applies to new
+   Choose the secret type. A changed variable only applies to new
    deployments, so redeploy after editing one.
 4. Deploy. The build also downloads the match model (~35 MB).
 
@@ -179,7 +179,7 @@ If a start takes over 90 seconds, raise `WAKE_BUDGET_MS` in `frontend/src/lib/ap
 | Render log: `unsupported startup parameter in options` | `DATABASE_URL` is Neon's pooled address. Use the direct one. |
 | "This API only answers requests made through the app" on the live site | `ORIGIN_SECRET` differs between Render and Vercel, or Vercel hasn't been redeployed since it was added. |
 | "Waking the server up" that never ends | `vercel.json` has the wrong address, or the API isn't running: check Render's log. |
-| Vercel build: lockfile or pnpm version errors | `ENABLE_EXPERIMENTAL_COREPACK` is missing. |
+| Vercel build: “broken lockfile” or `ERR_INVALID_THIS` | It used its own old pnpm. Check that the dashboard doesn't override `installCommand` ([why it's set](#vercels-install-command)). |
 | Everything stopped | A free limit was reached (below). |
 
 To undo a bad release, roll back to an earlier deployment in Vercel or Render. Migrations aren't
@@ -235,6 +235,13 @@ Neon also offers a pooled address (PgBouncer). The API doesn't use it:
 With many instances or serverless functions this would change: point `DATABASE_URL` at the pooler,
 set `DB_STATEMENT_TIMEOUT_MS=0` (and `ALTER ROLE … SET statement_timeout` instead), and
 `MIGRATION_DATABASE_URL` to the direct address.
+
+### Vercel's install command
+
+Vercel picks a pnpm version by reading the lockfile. It can't read the one pnpm 12 writes (two YAML
+documents in one file) and falls back to pnpm 6, which fails. Its Corepack setting doesn't help:
+it looked for `packageManager` outside `frontend/`, where our `package.json` is. So `vercel.json`
+installs with the exact version that `package.json` names, through `npx`.
 
 ### Connections to a database that sleeps
 
