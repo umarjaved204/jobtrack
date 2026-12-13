@@ -21,7 +21,7 @@ COMPARE_OPTS = {"compare_type": True, "compare_server_default": True}
 
 def _database_url() -> str:
     """Priority: explicit `sqlalchemy.url` (tests) > MIGRATION_DATABASE_URL > DATABASE_URL.
-    On Neon, MIGRATION_DATABASE_URL must be the direct (non-pooled) endpoint."""
+    Migrations need a direct connection, never a transaction pooler (docs/deployment.md)."""
     explicit = config.get_main_option("sqlalchemy.url")
     if explicit:
         return explicit
