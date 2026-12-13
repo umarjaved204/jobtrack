@@ -18,8 +18,8 @@ function VerifyEmailBanner() {
   const user = useCurrentUser();
   const [dismissed, setDismissed] = useState(false);
 
-  // Confirmed users (most of them) never ask the server about email.
-  if (!user || user.email_verified_at || dismissed) return null;
+  // Confirmed users (most of them) never ask the server about email; demo accounts have none.
+  if (!user || user.is_demo || user.email_verified_at || dismissed) return null;
   return <BannerIfEmailWorks user={user} onDismiss={() => setDismissed(true)} />;
 }
 

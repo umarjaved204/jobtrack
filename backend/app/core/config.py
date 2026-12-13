@@ -12,7 +12,14 @@ _DEV_JWT_SECRET = "dev-only-insecure-jwt-secret-change-me"  # noqa: S105
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        # A failed check stops the server and lands in the host's log: without this, the
+        # message quotes the raw settings, secrets and database password included.
+        hide_input_in_errors=True,
+    )
 
     app_name: str = "JobTrack API"
     environment: Literal["local", "test", "production"] = "local"
@@ -23,8 +30,8 @@ class Settings(BaseSettings):
     database_url: PostgresDsn = PostgresDsn(
         "postgresql+psycopg://jobtrack:jobtrack@localhost:5432/jobtrack"
     )
-    # Optional separate URL for Alembic. On Neon, DATABASE_URL is the *pooled* endpoint
-    # and this must be the *direct* one (see docs/deployment.md). Falls back to database_url.
+    # Optional separate URL for Alembic; falls back to database_url. Only needed if the app
+    # goes through a transaction pooler, which migrations can't use (docs/deployment.md).
     migration_database_url: PostgresDsn | None = None
     # Seconds to wait for a TCP connection (covers a Neon compute waking from suspend).
     db_connect_timeout_seconds: int = Field(default=10, gt=0)
@@ -34,6 +41,10 @@ class Settings(BaseSettings):
     # Only needed when the frontend is served from a different origin
     # (in production Vercel proxies /api/* so the app is same-origin).
     cors_origins: list[str] = ["http://localhost:5173"]
+
+    # Shared with the proxy in front of the API, which sends it as X-Origin-Secret; requests
+    # without it are refused (app/core/middleware.py). Unset = every request is accepted.
+    origin_secret: SecretStr | None = None
 
     # ---- Auth
     jwt_secret_key: SecretStr = SecretStr(_DEV_JWT_SECRET)
@@ -83,6 +94,14 @@ class Settings(BaseSettings):
     rate_limit_reset_per_email: int = Field(default=3, gt=0)
     rate_limit_reset_email_window_seconds: int = Field(default=3600, gt=0)
 
+    # ---- "Try the demo": a temporary, filled account per visitor (app/services/demo).
+    # How many may exist at once; 0 switches the demo off.
+    demo_max_accounts: int = Field(default=50, ge=0)
+    demo_account_hours: int = Field(default=24, gt=0)
+    # Per client IP, over a demo's lifetime: one address can't take all the places.
+    rate_limit_demo_per_ip: int = Field(default=5, gt=0)
+    rate_limit_demo_window_seconds: int = Field(default=24 * 3600, gt=0)
+
     # ---- AI match (docs/adr/0004). Where the embeddings are computed:
     #   client: in the user's browser (Transformers.js); the server only tokenizes. Production.
     #   server: on this server with fastembed (dev, self-hosting, reference numbers).
@@ -110,6 +129,11 @@ class Settings(BaseSettings):
                     return "postgresql+psycopg://" + value.removeprefix(prefix)
         return value
 
+    @field_validator("origin_secret", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        return None if value == "" else value
+
     @field_validator("public_app_url")
     @classmethod
     def _no_trailing_slash(cls, value: str) -> str:
@@ -123,6 +147,9 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET_KEY must be set to a random value of 32+ characters")
             if not self.refresh_cookie_secure:
                 raise ValueError("REFRESH_COOKIE_SECURE must be true in production")
+            if self.origin_secret is None or len(self.origin_secret.get_secret_value()) < 32:
+                # Without it anyone can call the API directly with a made-up client IP.
+                raise ValueError("ORIGIN_SECRET must be set to a random value of 32+ characters")
             if self.email_delivery == "smtp" and self.smtp_host in {"localhost", "127.0.0.1"}:
                 # The localhost default is the dev mail catcher: in production it would
                 # silently send nothing. Choose a real host or EMAIL_DELIVERY=disabled.

@@ -52,6 +52,13 @@ class UnauthorizedError(AppError):
     default_headers: ClassVar[dict[str, str] | None] = {"WWW-Authenticate": "Bearer"}
 
 
+class ForbiddenError(AppError):
+    """Signed in, but this account may not do it (demo accounts). Never for other users'
+    data: that is always a 404."""
+
+    status_code: ClassVar[int] = 403
+
+
 class RateLimitedError(AppError):
     status_code: ClassVar[int] = 429
 

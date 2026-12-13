@@ -7,14 +7,16 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import clock
 from app.core.config import get_settings
 from app.models import Application, ApplicationEvent, EmailToken, User
 from app.models.enums import ApplicationStatus, CalendarEventKind, EventType
 from app.schemas.reminder import ReminderStatus
 from app.services import analytics, reminders, resumes
-from app.services import applications as applications_service
 from app.services import auth as auth_service
 from app.services import calendar as calendar_service
+from app.services.demo import data
+from app.services.demo.history import SeedSummary
 from scripts import seed
 from tests.fake_dns import FakeResolver
 from tests.fake_email import FakeEmailSender
@@ -23,12 +25,12 @@ NOW = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def seeded(db: Session) -> seed.SeedSummary:
+def seeded(db: Session) -> SeedSummary:
     return seed.seed_demo_data(db, now=NOW)
 
 
 def test_demo_account_is_confirmed_and_gets_no_email(
-    db: Session, seeded: seed.SeedSummary, fake_email: FakeEmailSender
+    db: Session, seeded: SeedSummary, fake_email: FakeEmailSender
 ) -> None:
     """No emails for seed/demo accounts (ADR 0002); confirmed, so no banner in the demo."""
     user = db.get_one(User, seeded.user_id)
@@ -59,8 +61,8 @@ def status_events(db: Session, application: Application) -> list[ApplicationEven
     )
 
 
-def test_creates_a_varied_pipeline(seeded: seed.SeedSummary) -> None:
-    assert seeded.applications == len(seed.COMPANIES)
+def test_creates_a_varied_pipeline(seeded: SeedSummary) -> None:
+    assert seeded.applications == len(data.COMPANIES)
     # Every stage the dashboard funnel shows is represented.
     for status in (
         ApplicationStatus.WISHLIST,
@@ -75,8 +77,8 @@ def test_creates_a_varied_pipeline(seeded: seed.SeedSummary) -> None:
     assert seeded.contacts > 0
 
 
-def test_history_follows_the_app_rules(db: Session, seeded: seed.SeedSummary) -> None:
-    window_start = NOW - timedelta(days=seed.HISTORY_DAYS)
+def test_history_follows_the_app_rules(db: Session, seeded: SeedSummary) -> None:
+    window_start = NOW - timedelta(days=data.HISTORY_DAYS)
     for application in demo_applications(db, seeded.user_id):
         events = status_events(db, application)
         times = [e.created_at for e in events]
@@ -100,7 +102,7 @@ def test_history_follows_the_app_rules(db: Session, seeded: seed.SeedSummary) ->
             assert application.applied_on == left_wishlist.created_at.date()
 
 
-def test_gives_the_dashboard_something_to_show(db: Session, seeded: seed.SeedSummary) -> None:
+def test_gives_the_dashboard_something_to_show(db: Session, seeded: SeedSummary) -> None:
     user = db.get(User, seeded.user_id)
     assert user is not None
     last_90_days = analytics.Period(start=NOW.date() - timedelta(days=90), end=NOW.date())
@@ -117,13 +119,13 @@ def test_gives_the_dashboard_something_to_show(db: Session, seeded: seed.SeedSum
     assert sum(1 for week in weeks if week.count) >= 8  # spread out, not one spike
 
 
-def test_resume_versions_show_every_state(db: Session, seeded: seed.SeedSummary) -> None:
+def test_resume_versions_show_every_state(db: Session, seeded: SeedSummary) -> None:
     user = db.get_one(User, seeded.user_id)
     versions = {r.label: r for r in resumes.list_resumes(db, user)}
 
-    assert seeded.resumes == len(seed.RESUMES) == len(versions)
+    assert seeded.resumes == len(data.RESUMES) == len(versions)
     default = [r for r in versions.values() if r.is_default]
-    assert [r.label for r in default] == [seed.DEFAULT_RESUME]
+    assert [r.label for r in default] == [data.DEFAULT_RESUME]
     archived = [r for r in versions.values() if r.archived_at is not None]
     assert len(archived) == 1 and archived[0].application_count > 0  # kept for history
     assert all(r.application_count > 0 for r in default)
@@ -140,7 +142,7 @@ def test_resume_versions_show_every_state(db: Session, seeded: seed.SeedSummary)
             assert application.resume_version_id in {r.id for r in versions.values()}
 
 
-def test_reminders_and_events_cover_every_ui_state(db: Session, seeded: seed.SeedSummary) -> None:
+def test_reminders_and_events_cover_every_ui_state(db: Session, seeded: SeedSummary) -> None:
     user = db.get_one(User, seeded.user_id)
     today = NOW.date()
     everything = reminders.list_reminders(db, user, ReminderStatus.ALL)
@@ -191,20 +193,16 @@ def test_is_reproducible_and_replaces_the_previous_demo_user(db: Session) -> Non
     ]
 
 
-def test_demo_account_signs_in_with_the_printed_password(
-    db: Session, seeded: seed.SeedSummary
-) -> None:
+def test_demo_account_signs_in_with_the_printed_password(db: Session, seeded: SeedSummary) -> None:
     user = auth_service.authenticate(db, seed.DEMO_EMAIL, seed.DEMO_PASSWORD)
     assert str(user.id) == seeded.user_id
 
 
-def test_skips_the_dns_check_and_restores_settings(db: Session, fake_dns: FakeResolver) -> None:
-    original_now = applications_service._now
+def test_skips_the_dns_check_and_restores_the_clock(db: Session, fake_dns: FakeResolver) -> None:
     seed.seed_demo_data(db, now=NOW)
 
     assert fake_dns.queries == []
-    assert get_settings().email_domain_check_enabled is True
-    assert applications_service._now is original_now
+    assert abs(clock.now() - datetime.now(UTC)) < timedelta(seconds=5)
 
 
 def test_refuses_to_run_in_production(

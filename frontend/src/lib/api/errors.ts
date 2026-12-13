@@ -58,11 +58,15 @@ export class ApiError extends Error {
 
 export const isApiError = (error: unknown): error is ApiError => error instanceof ApiError;
 
+/** No answer from the API at all, as opposed to an answer that says no. */
+export const isUnreachable = (error: unknown): boolean =>
+  isApiError(error) && (error.status === 0 || GATEWAY_STATUSES.has(error.status));
+
 // Typographic apostrophes (’) in user-facing copy, per the web interface guidelines.
 const UNREACHABLE_MESSAGE = 'Can’t reach JobTrack. Check your connection and try again.';
 
 /** Bad Gateway, Service Unavailable, Gateway Timeout. */
-const GATEWAY_STATUSES = new Set([502, 503, 504]);
+export const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 
 const FALLBACK_MESSAGES: Record<number, string> = {
   401: 'Please sign in to continue.',

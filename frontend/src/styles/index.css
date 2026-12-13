@@ -163,6 +163,8 @@
   --animate-pop-in: pop-in var(--duration-base) var(--ease-out-quint) both;
   --animate-pop-out: pop-out var(--duration-fast) ease-in both;
   --animate-rise-in: rise-in var(--duration-slow) var(--ease-out-expo) both;
+  /* Not a duration token: it shows time passing, and the global reduced-motion rule ends it. */
+  --animate-long-wait: long-wait 20s var(--ease-out-quint) both;
   --animate-slide-in-left: slide-in-left var(--duration-slow) var(--ease-out-expo) both;
   --animate-slide-out-left: slide-out-left var(--duration-base) var(--ease-in-out-quart) both;
   --animate-slide-in-right: slide-in-right var(--duration-slow) var(--ease-out-expo) both;
@@ -194,6 +196,14 @@
     from {
       opacity: 0;
       transform: translateY(12px);
+    }
+  }
+  @keyframes long-wait {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(0.95);
     }
   }
   @keyframes slide-in-left {

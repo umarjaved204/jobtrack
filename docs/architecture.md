@@ -10,33 +10,29 @@ _Filled in as the system takes shape; a diagram arrives in Phase 13._
 Browser
   │  https://<app>.vercel.app/...           (one origin for the SPA and the API)
   ▼
-Vercel edge ── static files (SPA, index.html fallback for client routes)
-  │  /api/*  (vercel.json rewrite to an external origin; the browser never sees Render)
-  │  sets X-Forwarded-For = <browser IP>                       ⚠ expected: verify (1)
+Vercel edge ── static files (`/` is prerendered; client routes fall back to app.html)
+  │  /api/*  (vercel.json route to Render; the browser never sees it)
+  │  sets X-Forwarded-For = <browser IP> and X-Origin-Secret
   ▼
 Render load balancer
-  │  appends the IP it received the request from (a Vercel egress IP)  ⚠ verify (1)
-  │  X-Forwarded-For: <browser IP>, <vercel IP>
+  │  may append the IP it received the request from (Vercel's)
   ▼
 uvicorn (--proxy-headers --forwarded-allow-ips='*') ──► FastAPI
   │  request.client.host := LEFTMOST X-Forwarded-For entry    ✔ checked in uvicorn's source
   ▼
-Neon PostgreSQL: pooled endpoint for the app, direct endpoint for Alembic migrations
+Neon PostgreSQL (direct endpoint; the API keeps its own small pool)
 ```
 
 Same-origin means the refresh cookie is first-party (`SameSite=Strict` works) and the API
 needs no CORS in production.
 
 **Who sets `X-Forwarded-For`, and why it matters.** The rate limiter keys on
-`request.client.host`. With `--forwarded-allow-ips='*'`, uvicorn trusts every hop and
-returns the **leftmost** entry, which is exactly the one a client can forge. That's only
-safe if Vercel **overwrites** any client-supplied `X-Forwarded-For` with the real browser IP.
-
-(1) Not yet verified: Vercel's and Render's exact header behaviour. Test after the first
-deploy (Phase 13): send `X-Forwarded-For: 1.2.3.4` to the deployed login endpoint
-repeatedly. If the limit doesn't trigger, the header is spoofable; fix it by restricting
-`--forwarded-allow-ips` or by keying on a platform header that clients can't set.
-Details: [deployment.md](./deployment.md#client-ip-for-rate-limiting).
+`request.client.host`. With `--forwarded-allow-ips='*'`, uvicorn trusts every hop and returns the
+**leftmost** entry, which a client calling Render directly could forge. So the API answers only
+requests carrying the secret header that Vercel adds (`app/core/middleware.py`), and Vercel sets
+the leftmost entry to the visitor's IP. Vercel documents that it overwrites the header behind
+another proxy but doesn't say so for a direct visitor, so the guide tests it on the live site.
+Setup and reasons: [deployment.md](./deployment.md#the-origin-secret).
 
 ### Local development
 
@@ -46,6 +42,60 @@ Browser ──► Vite dev server :5173 ── /api/* proxy ──► FastAPI :8
 
 The Vite proxy plays Vercel's role, so the app is same-origin in dev too. No
 `X-Forwarded-For` is involved: every request reaches FastAPI from the Vite process.
+
+## The prerendered landing page
+
+`pnpm build` ends with `scripts/prerender.mjs`, which renders `/` to HTML with the app's own
+routes and providers (`src/app/prerender.tsx`). `main.tsx` hydrates it. The headline then
+paints with the CSS instead of after the main bundle.
+
+**Two HTML files.** `dist/index.html` holds the landing page and is served for `/` only.
+`dist/app.html` is the empty shell for every other route: with one file, `/dashboard` would
+flash the landing page first. The fallback is set in three places (`vercel.json`, the nginx
+image, `vite preview`); `src/app/prerender.test.tsx`, the e2e flow and the Docker smoke test
+check it. The dev server doesn't prerender.
+
+**What is left out of the HTML**, through `useHydrated()`:
+
+- *The sign-in form.* Submitted before its JavaScript runs, the browser would send it as a
+  GET with the password in the URL. A skeleton holds its place.
+- *Today's date*, which the build can't know.
+- *The saved theme's menu icon.* Hydration starts from the defaults and then re-renders. The
+  colours are already right: the pre-paint script sets them before the first paint.
+
+## Cold starts
+
+Render's free plan stops the API after 15 minutes without traffic, and the next request starts
+it again, which takes [about a minute](https://render.com/docs/free). The landing page doesn't
+wait for the API, and the two requests it sends anyway (session check, `/auth/config`) begin
+waking it while the visitor reads. No service pings the API to keep it up: that would spend the
+monthly free hours to hide the problem.
+
+**Requests** (`src/lib/api/wake.ts`, wrapped around `fetch` for the API client and the session).
+Render doesn't document what a request gets during a start, so each case is handled:
+
+| What comes back | What happens |
+|---|---|
+| Nothing yet (the request is held) | Wait for it. |
+| The host's loading page (HTML), or a bare 503 | The API never saw the request: resend any request, every 3 s. |
+| A bare 502 or 504 | The API may have run it (Vercel stops waiting after [120 s](https://vercel.com/docs/limits)): resend only GETs and sign-in, refresh and sign-out, which are harmless twice. |
+| JSON, a file or an empty answer | That's the API, including its own 503s: never resent. |
+
+Resending stops after 90 s with a 504 that TanStack Query doesn't retry.
+
+**The wait is explained where someone is waiting** (`ServerWakingNotice`): the demo page, a
+submitted sign-in or sign-up form, a bookmarked page loading, and the app after a long break.
+Never to someone just reading the landing page. It shows after 4 s without an answer, or as soon
+as the host answers instead. A server that answered in the last 15 minutes can't be asleep, so
+a request that is merely slow (filling a demo) doesn't show it.
+
+**The sign-in pages don't wait for the session check** longer than 1 s (`guards.ts`). Otherwise
+"Try the demo" would seem to do nothing for a minute. Two rules keep that safe:
+
+- Signing in, signing up and starting a demo wait for the check themselves, so its late answer
+  can't overwrite the new user and nobody's session is replaced by a demo.
+- If the check then finds a signed-in visitor, `SignedInRedirect` forwards them. On a slow
+  connection they may see the form for a moment first.
 
 ## Domain enums
 
@@ -444,8 +494,8 @@ the slow ones exist for what only a real browser or a real container shows.
 |---|---|---|---|
 | Backend (pytest, `backend/tests/`) | real Postgres (`jobtrack_test`), one rolled-back transaction per test; migrations up, down and up once per run | services, API contracts, ownership (404 not 403), races on real connections, scoring and calibration constants | anything in the browser |
 | Frontend (Vitest + RTL, jsdom) | the real routes, guards and query client; MSW stands in for the API with fakes that follow its rules (`src/test/fake-applications.ts`) | components, pages, forms, the data layer, keyboard paths, token contrast | layout (no geometry: drags, collisions), Web Workers, real headers |
-| End to end (Playwright, `frontend/e2e/`) | Chromium against `vite build` + `vite preview` (COOP/COEP) and the real API on a fresh `jobtrack_e2e`, sending real email to Mailpit | real pointer and keyboard drags; a session restored from the httpOnly cookie; the match in a cross-origin isolated page: model from our origin, worker, saved score; verification and reset links opened from real emails | touch, other browsers, phone performance, delivery by a real provider |
-| Images (`.github/scripts/docker-smoke.sh`) | the built backend and nginx images | the backend migrates and connects; nginx sends COOP/COEP, falls back to `index.html`, serves the model and 404s missing model files | the hosted platforms (Vercel, Render, Neon) |
+| End to end (Playwright, `frontend/e2e/`) | Chromium against `vite build` + `vite preview` (COOP/COEP) and the real API on a fresh `jobtrack_e2e`, sending real email to Mailpit | real pointer and keyboard drags; a session restored from the httpOnly cookie; the match in a cross-origin isolated page: model from our origin, worker, saved score; verification and reset links opened from real emails; the landing page readable without JavaScript and hydrated without a mismatch | touch, other browsers, phone performance, delivery by a real provider |
+| Images (`.github/scripts/docker-smoke.sh`) | the built backend and nginx images | the backend migrates and connects; nginx sends COOP/COEP, serves the prerendered page on `/` only, falls back to `app.html`, serves the model and 404s missing model files | the hosted platforms (Vercel, Render, Neon) |
 
 **End-to-end set-up.** `playwright.config.ts` starts two servers. The API is
 `backend/scripts/e2e_server.py`: it drops and recreates `jobtrack_e2e` (it refuses any

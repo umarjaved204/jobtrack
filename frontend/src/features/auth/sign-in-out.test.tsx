@@ -41,7 +41,7 @@ describe('signIn / signUp', () => {
       signIn(queryClient, { email: testUser.email, password: 'not-it' }),
     ).rejects.toMatchObject({ status: 401, detail: 'Incorrect email or password' });
     expect(session.getAccessToken()).toBeNull();
-    expect(queryClient.getQueryData(['session'])).toBeUndefined();
+    expect(queryClient.getQueryData(['session'])).toBeNull(); // still nobody
   });
 
   it('signs up and starts a session', async () => {

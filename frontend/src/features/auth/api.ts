@@ -1,6 +1,7 @@
 import { type QueryClient, queryOptions } from '@tanstack/react-query';
 
 import { api } from '@/lib/api/client';
+import { isUnreachable } from '@/lib/api/errors';
 import { session } from '@/lib/api/session';
 import { accentColors, type AccentColor } from '@/lib/palette';
 import { setAccent, setTheme } from '@/lib/theme';
@@ -46,15 +47,44 @@ function establishSession(queryClient: QueryClient, response: AuthResponse) {
   return response.user;
 }
 
+/**
+ * The session check's answer, awaited before starting another session. The sign-in pages can
+ * open before it arrives (guards.ts), and a late "nobody is signed in" would overwrite the new
+ * user. It also means the server is awake when an account is created, so that request isn't
+ * left hanging. Rejects only if the server can't be reached: the next call couldn't either.
+ */
+async function finishSessionCheck(queryClient: QueryClient): Promise<User | null> {
+  try {
+    return await queryClient.ensureQueryData(sessionQueryOptions);
+  } catch (error) {
+    if (isUnreachable(error)) throw error;
+    return null;
+  }
+}
+
 export async function signIn(queryClient: QueryClient, credentials: Credentials) {
+  await finishSessionCheck(queryClient);
   return establishSession(queryClient, await api.post<AuthResponse>('/auth/login', credentials));
 }
 
 export async function signUp(queryClient: QueryClient, registration: Registration) {
+  await finishSessionCheck(queryClient);
   return establishSession(
     queryClient,
     await api.post<AuthResponse>('/auth/register', registration),
   );
+}
+
+/**
+ * Create a temporary demo account and sign in to it. The empty object matters: the server
+ * only takes JSON here, so other sites can't post to it (ADR 0002 "Demo accounts").
+ * A visitor who turns out to be signed in keeps their own session.
+ */
+export async function startDemo(queryClient: QueryClient, signal?: AbortSignal) {
+  const signedIn = await finishSessionCheck(queryClient);
+  signal?.throwIfAborted();
+  if (signedIn) return signedIn;
+  return establishSession(queryClient, await api.post<AuthResponse>('/auth/demo', {}, { signal }));
 }
 
 /**

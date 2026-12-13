@@ -105,5 +105,7 @@ describe('useCountdown', () => {
     expect(formatWait(42)).toBe('42 seconds');
     expect(formatWait(60)).toBe('1 minute');
     expect(formatWait(61)).toBe('2 minutes');
+    expect(formatWait(119 * 60)).toBe('119 minutes');
+    expect(formatWait(23 * 3600 + 1)).toBe('24 hours');
   });
 });

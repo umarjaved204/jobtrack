@@ -14,6 +14,7 @@ from app.models import User
 from app.schemas.auth import (
     AuthConfig,
     AuthResponse,
+    DemoRequest,
     LoginRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
@@ -23,6 +24,7 @@ from app.schemas.auth import (
 from app.schemas.user import UserRead
 from app.services import auth as auth_service
 from app.services import password_reset, verification
+from app.services.demo import accounts as demo_accounts
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -93,6 +95,29 @@ def login(data: LoginRequest, request: Request, db: DbSession, response: Respons
     return _start_session(db, response, user)
 
 
+@router.post(
+    "/demo",
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        **_RATE_LIMITED,
+        503: {"description": "Every demo place is taken (see Retry-After), or demos are off"},
+    },
+)
+def start_demo(
+    _data: DemoRequest, request: Request, db: DbSession, response: Response
+) -> AuthResponse:
+    """Create a temporary account with ~3 months of example history and sign straight in.
+    It's the visitor's alone and is deleted after 24 hours (`user.expires_at`)."""
+    settings = get_settings()
+    # Not counted while demos are off: that answer costs nothing.
+    if settings.rate_limit_enabled and demo_accounts.demo_accounts_enabled():
+        limiter.hit(
+            f"demo:ip:{_client_ip(request)}",
+            Limit(settings.rate_limit_demo_per_ip, settings.rate_limit_demo_window_seconds),
+        )
+    return _start_session(db, response, demo_accounts.create_demo_account(db))
+
+
 @router.post("/refresh", response_model=AuthResponse)
 def refresh(request: Request, db: DbSession, response: Response) -> AuthResponse | JSONResponse:
     """Swap the refresh cookie for a new access token (and a rotated refresh cookie).
@@ -133,7 +158,10 @@ EMAIL_UNAVAILABLE = "Email isn’t available on this server"
 @router.get("/config")
 def get_config() -> AuthConfig:
     """Public: the sign-in pages need it before anyone is signed in."""
-    return AuthConfig(email_delivery=email_delivery_enabled())
+    return AuthConfig(
+        email_delivery=email_delivery_enabled(),
+        demo_accounts=demo_accounts.demo_accounts_enabled(),
+    )
 
 
 @router.post("/verify-email", status_code=status.HTTP_204_NO_CONTENT, responses=_RATE_LIMITED)
@@ -150,6 +178,7 @@ def verify_email(data: VerifyEmailRequest, request: Request, db: DbSession) -> N
     status_code=status.HTTP_202_ACCEPTED,
     responses={
         **_RATE_LIMITED,
+        403: {"description": "Demo accounts don't use email"},
         409: {"description": "Already confirmed"},
         503: {"description": "This server sends no email"},
     },

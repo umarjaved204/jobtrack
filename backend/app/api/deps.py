@@ -1,5 +1,6 @@
 """Shared FastAPI dependencies. Use the Annotated aliases in route signatures."""
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends
@@ -33,6 +34,9 @@ def get_current_user(
 
     user = db.get(User, user_id)
     if user is None:  # token outlived a deleted account
+        raise UnauthorizedError("Invalid or expired access token")
+    if user.expires_at is not None and user.expires_at <= datetime.now(UTC):
+        # An expired demo account that hasn't been cleaned up yet.
         raise UnauthorizedError("Invalid or expired access token")
     return user
 

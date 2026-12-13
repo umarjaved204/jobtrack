@@ -12,12 +12,18 @@ export type User = {
   created_at: string;
   /** When the address was confirmed; null until then (verification never blocks the app). */
   email_verified_at: string | null;
+  /** A visitor's temporary demo account (POST /auth/demo). */
+  is_demo: boolean;
+  /** When a demo account stops working and is deleted; null for real accounts. */
+  expires_at: string | null;
 };
 
 /** `AuthConfig` (GET /auth/config): what this server can offer before anyone signs in. */
 export type AuthConfig = {
   /** False when the server sends no email: no resend, no password reset. */
   email_delivery: boolean;
+  /** False when "Try the demo" is switched off. */
+  demo_accounts: boolean;
 };
 
 /** `AuthResponse`: body of POST /auth/register, /auth/login and /auth/refresh. */

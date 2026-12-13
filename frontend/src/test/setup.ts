@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, vi } from 'vitest';
 
 import { resetCelebrationForTests } from '@/features/applications/offer-celebration/celebration-store';
 import { session } from '@/lib/api/session';
+import { server as apiServer } from '@/lib/api/wake';
 import { resetThemeForTests } from '@/lib/theme';
 
 import { server } from './msw';
@@ -38,6 +39,7 @@ afterEach(async () => {
   server.resetHandlers();
   // Module singletons must not leak between tests: the in-memory token, the theme cache.
   session.reset();
+  apiServer.reset();
   resetCelebrationForTests();
   localStorage.clear();
   document.documentElement.className = '';

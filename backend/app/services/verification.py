@@ -12,12 +12,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.email import EmailKind, OutgoingEmail
-from app.core.errors import ConflictError
+from app.core.errors import ConflictError, ForbiddenError
 from app.models import User
 from app.models.enums import EmailTokenPurpose
 from app.services import email_tokens
 
 ALREADY_VERIFIED = "Your email address is already confirmed"
+DEMO_NO_EMAIL = "Demo accounts don’t use email"
 
 
 def verification_email(db: Session, user: User) -> OutgoingEmail:
@@ -44,6 +45,8 @@ def verification_email(db: Session, user: User) -> OutgoingEmail:
 
 
 def resend_verification(db: Session, user: User) -> OutgoingEmail:
+    if user.is_demo:
+        raise ForbiddenError(DEMO_NO_EMAIL)
     if user.email_verified_at is not None:
         raise ConflictError(ALREADY_VERIFIED)
     return verification_email(db, user)

@@ -32,6 +32,8 @@ const authBody = (accessToken: string, expiresIn = 900): AuthResponse => ({
     accent: 'vermilion',
     created_at: '2026-11-01T09:30:00Z',
     email_verified_at: null,
+    is_demo: false,
+    expires_at: null,
   },
 });
 

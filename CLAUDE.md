@@ -68,7 +68,9 @@ zero-spend constraint.
 
 ## Data model
 ```
-users(id, email UNIQUE lowercased, password_hash, full_name, theme, accent, email_verified_at NULL, created_at)
+users(id, email UNIQUE lowercased, password_hash, full_name, theme, accent, email_verified_at NULL,
+  is_demo, expires_at NULL, created_at)
+  CHECK is_demo = (expires_at IS NOT NULL): demo accounts always expire, real ones never
   theme enum: light, dark, system (default system)
   accent: palette colour *name* matching ^[a-z][a-z-]{0,19}$ (default "vermilion"); NOT an enum yet
 refresh_tokens(id, user_id, token_hash UNIQUE, expires_at, revoked_at, created_at)
@@ -104,6 +106,7 @@ match_results(id, user_id, resume_version_id, application_id NULL, jd_text, scor
 ## REST API (`/api/v1`)
 ```
 AUTH      POST /auth/register|login|refresh|logout; GET /auth/config
+          POST /auth/demo {} (temporary filled account, signed in; 429 per IP, 503 when full or off)
           POST /auth/verify-email {token}; POST /auth/verify-email/resend (signed in)
           POST /auth/password-reset {email} (202 for any address); POST /auth/password-reset/confirm {token, password}
 USER      GET/PATCH/DELETE /users/me
@@ -189,7 +192,9 @@ jobtrack/
     Playwright flows (pipeline, match), coverage floors, e2e and docker CI jobs
 12. Email verification + password reset (done; branch `phase-12-email-flows`; ADR 0002 "Email
     verification and password reset"): no provider on deploy (option C), proven with Mailpit + e2e
-13. Deploy, demo seed script, README with screenshots, architecture diagram, GIF, "what I learned"
+13. Deploy (in progress; branch `phase-13-deploy`): prerendered landing page (done), per-visitor
+    demo accounts (done), cold start (done), deploy config and guide (done), go live, README with screenshots,
+    architecture diagram, GIF, "what I learned"
 
 ## Local dev notes
 - Windows dev machine. `uv` may not be on PATH; `py -m uv ...` works as a fallback.
@@ -200,6 +205,36 @@ jobtrack/
 - Tests need Postgres running (`docker compose up -d db`); they use `jobtrack_test` (auto-created),
   rebuild the schema via Alembic once per run, and roll back one transaction per test.
 - Never add Co-Authored-By / "Generated with Claude Code" lines to commits or PRs.
+
+## Conventions (established in Phase 13, deploy)
+- `/` is prerendered at build time (docs/architecture.md "The prerendered landing page"):
+  `index.html` is the landing page, `app.html` the empty shell every other route falls back
+  to. Change the fallback in `vercel.json`, the Dockerfile and `vite.config.ts` together.
+- Code the landing page renders must not read browser state while rendering: use
+  `useHydrated()` or a `useSyncExternalStore` server snapshot. Never put a form in the
+  prerendered HTML. Modules it imports also load in Node during the build: no open handles.
+- Demo accounts (`app/services/demo/`, ADR 0002 "Demo accounts"): one per visitor, 24 h, deleted
+  when the next demo starts. `history.py` fills both them and the dev seed through the real
+  services, so it must keep working when services change (`tests/test_demo.py`,
+  `tests/test_seed.py`). The seed script never runs against production.
+- Demo UI: `/demo` (`features/auth/demo-page.tsx`) starts one; `useDemoOffered()` counts an unknown
+  server as "yes" (the opposite of `useEmailDelivery()`), since the landing page is prerendered
+  with the link. Check `user.is_demo` before any UI about email or signing back in. Tests:
+  `demoUser` and `mockAuthBackend({ demoAccounts })`.
+- Cold starts (docs/architecture.md "Cold starts"): all API traffic goes through `server.fetch`
+  (`lib/api/wake.ts`), which resends while the host wakes the API. A new POST is never resent
+  after a 502/504 unless it's added to `REPEATABLE_POSTS`, and only if running twice is harmless.
+  Show `ServerWakingNotice` only where someone is waiting. Anything that starts a session calls
+  `finishSessionCheck` first: the sign-in pages can open before the session check has answered.
+- Deploy (docs/deployment.md): production requires `ORIGIN_SECRET`; Vercel sends it as
+  `X-Origin-Secret` and `app/core/middleware.py` refuses requests without it (per-IP limits trust
+  `X-Forwarded-For`). Only `/health` is exempt. Every API response is `no-store` unless it sets
+  its own `Cache-Control`. `vercel.json` is checked by `src/app/vercel-config.test.ts`.
+- Timeline timestamps come from `app/core/clock.py` (`clock.now()`), backdated only inside
+  `use_clock(...)`. It's a ContextVar: never swap a module global for this, other requests run
+  at the same time.
+- Anything that sends email must refuse `user.is_demo`. POST endpoints that set a session need a
+  JSON body, even an empty one (cross-site forms can't send JSON).
 
 ## Git workflow (from Phase 4 onward)
 - The user is the **sole committer**: never add `Co-Authored-By` or "Generated with" lines to commits or PRs.
@@ -226,7 +261,7 @@ jobtrack/
   token families (one per login), reuse after a 10 s grace window revokes that family only.
 - Enum changes need a hand-written migration: Alembic autogenerate ignores CHECK constraints.
 - DB: `pool_pre_ping`, connect timeout, `statement_timeout` via libpq `options` (`app/db/session.py`).
-  Neon: app uses the pooled URL, Alembic uses `MIGRATION_DATABASE_URL` (direct). See `docs/deployment.md`.
+  Neon: the *direct* URL for everything (its pooler rejects our `options`). See `docs/deployment.md`.
 - pytest reports coverage (pytest-cov).
 - Rate limiting: `app/core/rate_limit.py` (in-process sliding window; single instance only).
   Tests reset it via an autouse fixture. Before public deploy: verify client IP isn't spoofable (docs/deployment.md).
@@ -504,7 +539,8 @@ jobtrack/
   check the slot moved before `mouse.up()`. Keyboard drags: Space, arrows, Space.
 - Debugging an e2e failure: `test-results/<test>/error-context.md` (page snapshot) and
   `trace.zip` (actions and network; `pnpm exec playwright show-trace`). `--repeat-each N
-  --workers 1` before calling a flow stable; parallel repeats on a laptop time out first.
+  --workers 1` before calling a flow stable; parallel runs on a busy laptop time out first
+  (`pnpm e2e --workers 1` is what CI does).
 - `@playwright/test` and `playwright` are pinned to the same exact version (one browser
   build; CI's browser cache is keyed by it). Same for `@vitest/coverage-v8` and `vitest`
   (exact peer): upgrade each pair together.

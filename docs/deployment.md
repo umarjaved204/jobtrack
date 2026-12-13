@@ -1,79 +1,260 @@
-# Deployment notes
+# Deployment
 
-_The full deploy guide is written in Phase 13. These notes record decisions that affect it._
+JobTrack runs on three free plans: **Neon** (Postgres), **Render** (API) and **Vercel** (the app).
+Set them up in that order, because each needs something from the one before. Allow about an hour.
 
-## Database: Neon (PostgreSQL)
+**Don't add a payment method anywhere.** Neon's pricing page says its free plan needs no card, and
+Render's first-deploy guide says no payment is required; Vercel's docs don't say. If a sign-up
+insists on a card, stop: the project's rule is zero spend. Without a card, going over a limit
+pauses the service instead of costing money.
 
-Neon gives each database two connection strings:
+## How a request gets there
 
-| | Host looks like | Use for |
-|---|---|---|
-| **Pooled** (PgBouncer, transaction mode) | `ep-xxx-pooler.<region>.aws.neon.tech` | The running API: `DATABASE_URL` |
-| **Direct** | `ep-xxx.<region>.aws.neon.tech` | Alembic: `MIGRATION_DATABASE_URL` |
+```
+browser ──> Vercel ── /            the built app (static files)
+                  └── /api/*  ──>  Render (API)  ──>  Neon (Postgres)
+                      + X-Origin-Secret
+```
 
-**Alembic must use the direct connection.** In transaction-pooling mode, session state
-(advisory locks, `SET`, long DDL transactions) isn't guaranteed to stay on one server
-connection, which is what migrations rely on. `alembic/env.py` uses
-`MIGRATION_DATABASE_URL` when it's set and falls back to `DATABASE_URL`, and the container
-runs `alembic upgrade head` on start, so set **both** variables on Render.
+The browser only talks to Vercel, so the app and the API share one origin and the refresh cookie
+needs no cross-site exceptions. Vercel adds a secret header to what it forwards, and the API
+refuses anything without it ([why](#the-origin-secret)).
 
-Both URLs can be pasted exactly as Neon shows them (`postgresql://…?sslmode=require`):
-the settings rewrite the scheme to `postgresql+psycopg://` automatically.
+## Before you start
 
-> ⚠️ **Check in Neon's docs before deploying** (I'm not certain of the current behaviour):
-> 1. *Connection pooling* page: whether the pooled endpoint accepts the libpq `options`
->    startup parameter. We use it to set `statement_timeout` (`DB_STATEMENT_TIMEOUT_MS`).
->    If it's rejected, set `DB_STATEMENT_TIMEOUT_MS=0` and run once over the **direct** URL:
->    `ALTER ROLE <app_role> SET statement_timeout = '20s';`
-> 2. Same page: whether prepared statements are supported through the pooler. psycopg 3
->    auto-prepares a query after 5 executions. If you see "prepared statement … does not
->    exist" errors, add `"prepare_threshold": None` to `connect_args()` in `app/db/session.py`.
-> 3. That the Migrations/Prisma guide still recommends the direct connection for schema changes.
+1. The code to deploy is on `main`, and CI is green.
+2. Make two secrets. Run this twice and keep both somewhere safe, such as a password manager:
 
-## How the connection settings interact with Neon's free tier
+   ```powershell
+   py -c "import secrets; print(secrets.token_urlsafe(48))"
+   ```
 
-The free tier **suspends the compute after a few minutes idle** (scale to zero); the next
-connection wakes it, usually in well under a second.
+   One is `JWT_SECRET_KEY`, the other is `ORIGIN_SECRET`. Never commit them or paste them in a chat.
+3. Pick a region near your visitors. Neon and Render must be in the **same place**: filling a demo
+   makes about 520 round trips to the database, half a second at 1 ms each and 40 seconds at 80 ms.
+   Neither region can be changed later.
 
-- **`pool_pre_ping=True`**: suspending closes every server-side connection, so connections
-  sitting in our pool go stale. Pre-ping runs a cheap check before each checkout, discards
-  the dead connection and opens a fresh one. That reconnect is what wakes the compute.
-  Without it, the first request after a quiet period fails with "server closed the connection".
-- **`DB_CONNECT_TIMEOUT_SECONDS=10`**: covers the wake-up time with plenty of margin, but
-  still fails fast (instead of hanging forever) if Neon is actually down.
-- **`DB_STATEMENT_TIMEOUT_MS=20000`**: only applies once a query is running, so the wake-up
-  doesn't count against it. It stops a runaway query from tying up a connection.
-  Migrations deliberately run **without** it (index builds can be slow).
-- **Render's free tier also sleeps** (after ~15 min without traffic), so the first request
-  after a long idle period can take tens of seconds. That's Render's cold start, not the DB.
+   | Neon | Render |
+   |---|---|
+   | AWS Europe (Frankfurt) | Frankfurt |
+   | AWS US East (N. Virginia) | Virginia |
+   | AWS US East (Ohio) | Ohio |
+   | AWS US West (Oregon) | Oregon |
+   | AWS Asia Pacific (Singapore) | Singapore |
 
-## Client IP for rate limiting
+Dashboards change: button names below may differ a little from what you see.
 
-Login/register are rate limited per client IP (and login per email) by an in-process
-limiter (`app/core/rate_limit.py`). Two things matter in production:
+## 1. Neon: the database
 
-1. **One instance only.** Limits live in process memory. With several Render instances
-   each would count separately; move the storage to Redis before scaling out.
-2. **The IP must be the real client's, not spoofable.** The request path is
-   browser → Vercel (rewrite) → Render → uvicorn. uvicorn runs with `--proxy-headers
-   --forwarded-allow-ips='*'`, so `request.client.host` comes from `X-Forwarded-For`.
-   That's only safe if the proxies in front **overwrite** a client-supplied
-   `X-Forwarded-For` rather than appending to it.
+1. Sign up at [neon.com](https://neon.com) and create a project: Postgres 18, your region.
+2. Open **Connect** and switch **Connection pooling off**. The host must **not** contain
+   `-pooler` ([why](#the-direct-connection-not-the-pooled-one)).
+3. Copy the connection string. It is used as is; keep it with your secrets.
 
-> ⚠️ **Check before deploying** (I'm not certain): Vercel's docs on request headers
-> (`x-forwarded-for` / `x-real-ip`) and Render's docs on `X-Forwarded-For`. Then test it:
-> send `curl -H "X-Forwarded-For: 1.2.3.4"` to the deployed `/api/v1/auth/login` a few
-> times and confirm the limit still triggers (i.e. the fake IP was ignored). If it
-> doesn't, narrow `--forwarded-allow-ips` or read the platform's trusted header instead.
+## 2. Render: the API
 
-## Required environment variables (API)
+1. Sign up at [render.com](https://render.com) with GitHub, and give it access to this
+   repository only.
+2. Create a **Web Service** from the repository:
 
-| Variable | Production value |
+   | Setting | Value |
+   |---|---|
+   | Language / runtime | Docker |
+   | Branch | `main` |
+   | Region | the one matching Neon |
+   | Root Directory | `backend` |
+   | Instance type | **Free** (check this: a paid one may be preselected) |
+   | Health Check Path (Advanced) | `/api/v1/health` |
+   | Auto-Deploy (Advanced) | After CI checks pass |
+
+3. Add the environment variables:
+
+   | Variable | Value |
+   |---|---|
+   | `ENVIRONMENT` | `production` |
+   | `DATABASE_URL` | the Neon connection string |
+   | `JWT_SECRET_KEY` | your first secret |
+   | `ORIGIN_SECRET` | your second secret |
+   | `REFRESH_COOKIE_SECURE` | `true` |
+   | `EMAIL_DELIVERY` | `disabled` |
+   | `CORS_ORIGINS` | `[]` |
+
+   The API refuses to start in production if one of the safety settings is missing or weak, and
+   the log says which. Everything else has a sensible default (`backend/app/core/config.py`).
+4. Create it and watch the log. It builds the image, applies the migrations, and ends with
+   `Uvicorn running on http://0.0.0.0:10000`.
+5. Note the service's address, like `https://something.onrender.com`, and check it:
+
+   ```powershell
+   curl.exe -i https://something.onrender.com/api/v1/health
+   ```
+
+   That answers `200`. `/api/v1/auth/config` answers `403`, which is right: you aren't Vercel.
+
+## 3. Point the app at the API
+
+In `frontend/vercel.json`, replace `replace-with-your-render-url.invalid` with the Render host
+(keep `https://` and `/api/$1`). Commit it and get it onto `main`. The address isn't a secret. The
+placeholder can't resolve, so forgetting this step fails safely instead of sending passwords to
+someone else's server.
+
+## 4. Vercel: the app
+
+1. Sign up at [vercel.com](https://vercel.com) with GitHub on the free **Hobby** plan, and import
+   the repository.
+2. Set:
+
+   | Setting | Value |
+   |---|---|
+   | Root Directory | `frontend` |
+   | Framework Preset | Vite |
+   | Build command, output directory | leave the defaults (`pnpm build`, `dist`) |
+
+3. Add the environment variables **before** the first deploy:
+
+   | Variable | Environments | Value |
+   |---|---|---|
+   | `ORIGIN_SECRET` | Production only | the same second secret as on Render |
+   | `ENABLE_EXPERIMENTAL_COREPACK` | all | `1` (uses the pnpm version in `package.json`) |
+
+   Choose the secret type for `ORIGIN_SECRET`. A changed variable only applies to new
+   deployments, so redeploy after editing one.
+4. Deploy. The build also downloads the match model (~35 MB).
+
+Preview deployments (one per pull request) have no `ORIGIN_SECRET`, so their API calls get a 403.
+That's on purpose: a preview must not write to the live database.
+
+## 5. Check the live site
+
+Set your address once per PowerShell window:
+
+```powershell
+$app = "https://your-app.vercel.app"
+```
+
+**The API answers through Vercel and isn't cached.** Expect `200`, `cache-control: no-store`, and no
+`x-vercel-cache: HIT` even when you repeat it:
+
+```powershell
+curl.exe -i "$app/api/v1/auth/config"
+```
+
+**The rate limit can't be dodged with a made-up address.** This sends 12 sign-ins, each claiming
+another IP. Expect `401` ten times, then `429`. If all are `401`, the fake address was believed:
+
+```powershell
+1..12 | ForEach-Object {
+  $body = @{ email = "check$_@mailbox-ok.com"; password = "not-a-real-password" } | ConvertTo-Json
+  $fake = @{ "X-Forwarded-For" = "203.0.113.$_" }
+  try { (Invoke-WebRequest "$app/api/v1/auth/login" -Method Post -ContentType "application/json" -Body $body -Headers $fake -UseBasicParsing).StatusCode }
+  catch { [int]$_.Exception.Response.StatusCode }
+}
+```
+
+**Visitors are counted separately.** Straight after that, sign in or start a demo from a phone on
+mobile data. If the phone gets "Too many attempts" too, the API sees Vercel's address instead of
+the visitor's.
+
+**By hand:**
+
+- [ ] "Try the demo" opens a filled dashboard. Time it: up to 20 seconds is expected.
+- [ ] Reloading keeps you signed in, and signing out works.
+- [ ] Opening `/applications` directly works (no 404).
+- [ ] "Forgot your password?" is hidden, since the site sends no email.
+- [ ] A match runs, and `crossOriginIsolated` in the browser console is `true`.
+
+**A cold start.** Leave the site alone for 20 minutes, then time the first request and note its
+status and type. Render doesn't document what a request gets during a start:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code} %{content_type} %{time_total}s\n" "$app/api/v1/auth/config"
+```
+
+If a start takes over 90 seconds, raise `WAKE_BUDGET_MS` in `frontend/src/lib/api/wake.ts`.
+
+## When something goes wrong
+
+| What you see | Likely cause |
 |---|---|
-| `ENVIRONMENT` | `production` (enables the safety checks below) |
-| `DATABASE_URL` | Neon **pooled** connection string |
-| `MIGRATION_DATABASE_URL` | Neon **direct** connection string |
-| `JWT_SECRET_KEY` | random, 32+ chars: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
-| `REFRESH_COOKIE_SECURE` | `true` (the app refuses to start in production otherwise) |
-| `EMAIL_DELIVERY` | `disabled` for the demo (no email provider, ADR 0002 option C: the UI hides the verify banner, resend and "Forgot your password?"). `smtp` with the localhost default is refused in production |
-| `PUBLIC_APP_URL` | Only when email is sent: the app's public `https://` origin, used in emailed links (refused in production unless `https://`) |
+| Render log: `ORIGIN_SECRET must be set…`, or another setting named | That variable is missing or too short. |
+| Render log: `unsupported startup parameter in options` | `DATABASE_URL` is Neon's pooled address. Use the direct one. |
+| "This API only answers requests made through the app" on the live site | `ORIGIN_SECRET` differs between Render and Vercel, or Vercel hasn't been redeployed since it was added. |
+| "Waking the server up" that never ends | `vercel.json` has the wrong address, or the API isn't running: check Render's log. |
+| Vercel build: lockfile or pnpm version errors | `ENABLE_EXPERIMENTAL_COREPACK` is missing. |
+| Everything stopped | A free limit was reached (below). |
+
+To undo a bad release, roll back to an earlier deployment in Vercel or Render. Migrations aren't
+rolled back with it.
+
+## Free limits that matter
+
+Checked in December 2026.
+
+| Service | Limit | What it means here |
+|---|---|---|
+| Render | Sleeps after 15 idle minutes | About a minute to wake (docs/architecture.md "Cold starts"). |
+| Render | 750 instance hours a month | Enough for one service running all month. |
+| Render | 5 GB outbound, 500 build minutes a month | Fine for JSON; each merge to `main` uses a build. |
+| Render | One instance, 0.1 CPU, 512 MB | Rate limits can live in memory. |
+| Neon | 100 compute hours a month, sleeps after 5 idle minutes | About 400 hours awake at the smallest size. |
+| Neon | 1 GB storage, 5 GB outbound per project | Plenty: demo accounts are deleted after a day. |
+| Vercel | 100 GB transfer a month | The model is ~35 MB for each new visitor who runs a match. |
+
+## Why it's set up this way
+
+### The origin secret
+
+Login, sign-up and demo limits count per client IP. The address comes from `X-Forwarded-For`, which
+uvicorn trusts (`--forwarded-allow-ips='*'`, first value). Vercel sets that header to the visitor's
+address, but Render's own URL is public and can't be closed on the free plan. Anyone calling it
+directly could claim a new address each time and never hit a limit.
+
+So Vercel adds `X-Origin-Secret` ([its documented way](https://vercel.com/docs/routing/rewrites)
+to restrict an origin), and `OriginSecretMiddleware` answers 403 without it. Only `/api/v1/health`
+is exempt, for Render's health check. If the variable is missing in Vercel, the header holds the
+text `$ORIGIN_SECRET` and is refused like any wrong value.
+
+The limits live in the API's memory, so they reset when it sleeps and assume one instance. Move
+them to Redis before running more.
+
+### Nothing is cached
+
+Vercel caches proxied responses by default when their headers allow it (projects created since
+April 2026). Every API answer is one user's data, so the API sends `Cache-Control: no-store`
+(`NoStoreMiddleware`) and `vercel.json` switches that caching off for `/api`. Either is enough.
+
+### The direct connection, not the pooled one
+
+Neon also offers a pooled address (PgBouncer). The API doesn't use it:
+
+- It would fail to start. `statement_timeout` is set through a startup option that
+  [the pooler rejects](https://neon.com/docs/connect/connection-errors).
+- The API is one long-running process with its own small pool (at most 15 connections, where the
+  smallest Neon compute allows 105), and Neon advises against pooling twice.
+- Migrations need a direct connection anyway, so one URL does for both.
+
+With many instances or serverless functions this would change: point `DATABASE_URL` at the pooler,
+set `DB_STATEMENT_TIMEOUT_MS=0` (and `ALTER ROLE … SET statement_timeout` instead), and
+`MIGRATION_DATABASE_URL` to the direct address.
+
+### Connections to a database that sleeps
+
+- **`pool_pre_ping=True`**: when Neon suspends, connections waiting in our pool go stale. Each is
+  checked before use and replaced if dead, which also wakes Neon (well under a second). Without
+  it, the first request after a quiet spell would fail.
+- **`DB_CONNECT_TIMEOUT_SECONDS=10`** leaves room for that and still fails fast in an outage.
+- **`DB_STATEMENT_TIMEOUT_MS=20000`** stops a runaway query. Migrations run without it, because
+  building an index can be slow.
+
+### The image and start-up
+
+The container applies migrations, then serves. That's fine for one instance, and Render's free
+plan has no separate release step. Python's standard library is compiled when the image is built:
+the base image ships without bytecode, and compiling it on every start took the container from
+34-36 s to 66-81 s at 0.1 CPU (measured locally, two runs each).
+
+### Demo accounts
+
+"Try the demo" creates them (ADR 0002 "Demo accounts"). Nothing is seeded by hand, and
+`scripts/seed.py` isn't in the image and refuses to run in production. `DEMO_MAX_ACCOUNTS` (default
+50) caps how many exist at once; `0` switches the demo off.

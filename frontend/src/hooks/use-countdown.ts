@@ -27,9 +27,10 @@ export function useCountdown() {
   return { remaining, isRunning: remaining > 0, start };
 }
 
-/** "45 seconds", "1 second", "2 minutes" (rounded up): short and human. */
+/** "45 seconds", "1 second", "2 minutes", "5 hours" (rounded up): short and human. */
 export function formatWait(seconds: number): string {
   if (seconds < 60) return `${seconds} second${seconds === 1 ? '' : 's'}`;
   const minutes = Math.ceil(seconds / 60);
+  if (minutes >= 120) return `${Math.ceil(minutes / 60)} hours`;
   return `${minutes} minute${minutes === 1 ? '' : 's'}`;
 }

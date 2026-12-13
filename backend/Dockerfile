@@ -50,6 +50,9 @@ ENV MATCH_MODEL_OFFLINE=${BAKE_MATCH_MODEL} \
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+# Compile ahead of time (uv did the dependencies): the base image ships the standard library
+# without bytecode, and compiling it on every start is slow on Render free's 0.1 CPU.
+RUN python -m compileall -q /usr/local/lib/python3.12 app alembic
 
 USER appuser
 

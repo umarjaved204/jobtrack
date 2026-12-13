@@ -124,7 +124,7 @@ function BrokenLink({ detail }: { detail: string }) {
               <Link to="/dashboard">Open your dashboard</Link>
             </Button>
           </>
-        ) : user && emailDelivery ? (
+        ) : user && !user.is_demo && emailDelivery ? (
           <ResendLink email={user.email} />
         ) : user ? (
           <Button asChild>

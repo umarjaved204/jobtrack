@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { Wordmark } from '@/components/wordmark';
+import { useHydrated } from '@/hooks/use-hydrated';
 import { dateline } from '@/lib/dateline';
 
 /**
@@ -9,11 +10,14 @@ import { dateline } from '@/lib/dateline';
  * (app/layouts/masthead.tsx) adds search, the account menu and the section bar.
  */
 function PublicMasthead({ children }: { children: ReactNode }) {
+  // The landing page is prerendered at build time, when today's date isn't known.
+  const hydrated = useHydrated();
   return (
     <header className="mx-auto w-full max-w-page page-gutter">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b py-2">
         <p className="kicker text-muted-foreground">
-          <span className="hidden sm:inline">{dateline.format(new Date())} · </span>Free to use
+          {hydrated && <span className="hidden sm:inline">{dateline.format(new Date())} · </span>}
+          Free to use
         </p>
         <div className="-mr-2.5 flex items-center gap-1 sm:gap-2">{children}</div>
       </div>

@@ -22,6 +22,9 @@ class UserRead(BaseModel):
     created_at: datetime
     # None until the user opens a verification link (verification is non-blocking).
     email_verified_at: datetime | None
+    # A temporary demo account, deleted after `expires_at` (None for real accounts).
+    is_demo: bool
+    expires_at: datetime | None
 
 
 class UserUpdate(BaseModel):

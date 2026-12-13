@@ -7,7 +7,8 @@ import { ThemeMenu } from '@/components/theme-menu';
 import { Button } from '@/components/ui/button';
 import { Loading } from '@/components/loading';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useCurrentUser } from '@/features/auth/hooks';
+import { useCurrentUser, useDemoOffered } from '@/features/auth/hooks';
+import { useHydrated } from '@/hooks/use-hydrated';
 import type { User } from '@/types/auth';
 
 // The form brings React Hook Form and Zod: loaded after the hero, so the page's first
@@ -55,6 +56,7 @@ const riseDelay = (delayMs: number) => ({ animationDelay: `${delayMs}ms` });
  */
 function LandingPage() {
   const user = useCurrentUser();
+  const demoOffered = useDemoOffered();
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -114,6 +116,11 @@ function LandingPage() {
               <Button asChild size="lg">
                 <Link to="/register">Start tracking, free</Link>
               </Button>
+              {demoOffered && (
+                <Button asChild size="lg" variant="outline">
+                  <Link to="/demo">Try the demo, no sign-up</Link>
+                </Button>
+              )}
             </div>
           )}
 
@@ -169,20 +176,26 @@ function LandingPage() {
 }
 
 function SignInCard() {
+  // Never in the prerendered HTML: submitted before its JavaScript runs, the browser would
+  // send the form itself, as a GET with the password in the URL.
+  const hydrated = useHydrated();
+  const loading = (
+    <Loading label="Loading the sign-in form">
+      <Skeleton className="h-64" />
+    </Loading>
+  );
   return (
     <>
       <h2 id="signin-heading" className="font-display text-[2.125rem] font-semibold">
         Sign in
       </h2>
-      <Suspense
-        fallback={
-          <Loading label="Loading the sign-in form">
-            <Skeleton className="h-64" />
-          </Loading>
-        }
-      >
-        <LoginForm next="/dashboard" />
-      </Suspense>
+      {hydrated ? (
+        <Suspense fallback={loading}>
+          <LoginForm next="/dashboard" />
+        </Suspense>
+      ) : (
+        loading
+      )}
       <p className="text-sm">
         New here?{' '}
         <Link to="/register" className="link">

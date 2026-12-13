@@ -4,6 +4,7 @@ import type { RouteObject } from 'react-router';
 import { NotFoundPage } from '@/app/not-found-page';
 import { AppFallback, PageErrorBoundary, RootErrorBoundary } from '@/app/route-states';
 import { createAuthGuards } from '@/features/auth/guards';
+import { SignedInRedirect } from '@/features/auth/signed-in-redirect';
 // Eager: the landing page is the most common first paint, so it ships in the main bundle
 // (no extra chunk round trip) and renders without waiting for the session check.
 import { LandingPage } from '@/features/landing/landing-page';
@@ -25,9 +26,11 @@ export function createRoutes({ queryClient }: { queryClient: QueryClient }): Rou
         // ---------------------------------------------------------- public
         // No loader: renders at once; signed-in visitors see "Open your dashboard".
         { index: true, Component: LandingPage },
-        // Sign-in / sign-up: signed-in visitors are forwarded before anything renders.
+        // Sign-in / sign-up: signed-in visitors are forwarded, before anything renders unless
+        // the session check is slow.
         {
           loader: guards.redirectIfSignedIn,
+          Component: SignedInRedirect,
           children: [
             {
               lazy: async () => ({
@@ -44,6 +47,12 @@ export function createRoutes({ queryClient }: { queryClient: QueryClient }): Rou
                   path: 'register',
                   lazy: async () => ({
                     Component: (await import('@/features/auth/register-page')).RegisterPage,
+                  }),
+                },
+                {
+                  path: 'demo',
+                  lazy: async () => ({
+                    Component: (await import('@/features/auth/demo-page')).DemoPage,
                   }),
                 },
               ],

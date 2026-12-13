@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 
 from app.schemas.user import FullName, UserRead
 
@@ -45,9 +45,18 @@ class PasswordResetConfirm(BaseModel):
     password: NewPassword
 
 
+class DemoRequest(BaseModel):
+    """An empty JSON object, on purpose. Requiring JSON means another site can't post here
+    with a plain HTML form and swap a visitor's session for a demo one: browsers only send
+    JSON across origins after a CORS check, which fails."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class AuthConfig(BaseModel):
     """What the sign-in and account screens can offer on this server."""
 
     email_delivery: bool = Field(
         description="False when the server sends no email: hide resend and password reset"
     )
+    demo_accounts: bool = Field(description="False when POST /auth/demo is switched off")

@@ -4,6 +4,7 @@ from pydantic import SecretStr, ValidationError
 from app.core.config import Settings
 
 STRONG_SECRET = SecretStr("k3Q9vX2mZp7LwR4tYb8NcJ6hFd1sGa5e")
+ORIGIN_SECRET = SecretStr("Zt4qLw9sXe2RkVb7Nc5JmYh8Ug3PdFa6")
 
 
 def test_production_refuses_the_dev_jwt_secret() -> None:
@@ -16,11 +17,39 @@ def test_production_refuses_insecure_refresh_cookie() -> None:
         Settings(environment="production", jwt_secret_key=STRONG_SECRET)
 
 
+@pytest.mark.parametrize("secret", [None, "", "too-short"])
+def test_production_refuses_to_run_without_an_origin_secret(secret: str | None) -> None:
+    """Otherwise the API's own URL would accept requests with a made-up client IP."""
+    with pytest.raises(ValidationError, match="ORIGIN_SECRET"):
+        Settings(
+            environment="production",
+            jwt_secret_key=STRONG_SECRET,
+            refresh_cookie_secure=True,
+            origin_secret=secret,  # type: ignore[arg-type]  # as read from the environment
+            email_delivery="disabled",
+        )
+
+
+def test_a_failed_check_never_prints_the_settings() -> None:
+    """The error ends up in the host's log."""
+    with pytest.raises(ValidationError) as error:
+        Settings(
+            environment="production",
+            database_url="postgresql://app:db-password@db.neon.tech/app",  # type: ignore[arg-type]
+            jwt_secret_key="leaky",  # type: ignore[arg-type]  # as read from the environment
+        )
+
+    assert "JWT_SECRET_KEY" in str(error.value)
+    assert "db-password" not in str(error.value)
+    assert "leaky" not in str(error.value)
+
+
 def test_production_accepts_safe_settings() -> None:
     settings = Settings(
         environment="production",
         jwt_secret_key=STRONG_SECRET,
         refresh_cookie_secure=True,
+        origin_secret=ORIGIN_SECRET,
         email_delivery="disabled",
     )
 
@@ -30,7 +59,12 @@ def test_production_accepts_safe_settings() -> None:
 def test_production_refuses_smtp_to_the_dev_mail_catcher() -> None:
     """The localhost default is Mailpit: in production it would quietly send nothing."""
     with pytest.raises(ValidationError, match="SMTP_HOST"):
-        Settings(environment="production", jwt_secret_key=STRONG_SECRET, refresh_cookie_secure=True)
+        Settings(
+            environment="production",
+            jwt_secret_key=STRONG_SECRET,
+            refresh_cookie_secure=True,
+            origin_secret=ORIGIN_SECRET,
+        )
 
 
 def test_production_accepts_smtp_to_a_real_host() -> None:
@@ -38,6 +72,7 @@ def test_production_accepts_smtp_to_a_real_host() -> None:
         environment="production",
         jwt_secret_key=STRONG_SECRET,
         refresh_cookie_secure=True,
+        origin_secret=ORIGIN_SECRET,
         smtp_host="smtp.mail-relay.net",
         public_app_url="https://jobtrack-demo.vercel.app/",
     )
@@ -53,6 +88,7 @@ def test_production_links_must_use_https() -> None:
             environment="production",
             jwt_secret_key=STRONG_SECRET,
             refresh_cookie_secure=True,
+            origin_secret=ORIGIN_SECRET,
             smtp_host="smtp.mail-relay.net",
             public_app_url="http://jobtrack-demo.vercel.app",
         )

@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 
 // Self-hosted variable fonts (Fontsource). Each file is split by unicode-range,
 // so browsers only download the subsets a page actually uses.
@@ -14,8 +14,16 @@ import './styles/index.css';
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Root element #root not found');
 
-createRoot(rootElement).render(
+const app = (
   <StrictMode>
     <App />
-  </StrictMode>,
+  </StrictMode>
 );
+
+// `/` arrives with its HTML already there (scripts/prerender.mjs): React takes it over.
+// Every other path, and the dev server, starts from an empty root.
+if (window.location.pathname === '/' && rootElement.hasChildNodes()) {
+  hydrateRoot(rootElement, app);
+} else {
+  createRoot(rootElement).render(app);
+}

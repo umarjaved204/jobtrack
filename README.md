@@ -143,9 +143,23 @@ bundle 182 → 130 KB gzip), the headline font is preloaded, and `robots.txt` an
 
 **After the Phase 10 redesign** (same method, dev container stopped): `/` mobile is 71
 (LCP 4.98 s, TBT 415 ms), accessibility 100, best practices 96, SEO 100, CLS 0. The new landing
-page is heavier and is rendered by JavaScript, so nothing paints until the main bundle has
-run; prerendering it is planned with the deploy (Phase 13). `pnpm a11y` (axe, WCAG 2.2 AA)
+page is heavier and was rendered by JavaScript, so nothing painted until the main bundle had
+run. `pnpm a11y` (axe, WCAG 2.2 AA)
 reports no violations on any main screen at either width or in either theme.
+
+**After prerendering `/`** (Phase 13): the build now writes the landing page as static HTML
+and React hydrates it. Old and new builds measured in alternation on the same machine, median
+of 5 (range):
+
+| `/` | Performance | LCP | TBT | CLS |
+|---|---|---|---|---|
+| mobile, before | 74 (71-88) | 5.03 s (0.92-5.09) | 350 ms | 0 |
+| mobile, after | **90** (72-95) | **0.92 s** (0.91-5.09) | 381 ms | 0 |
+| desktop, before | 98 (97-98) | 1.12 s | 22 ms | 0 |
+| desktop, after | **100** (100-100) | **0.26 s** | 12 ms | 0.002 |
+
+The bundle is the same size, so mobile blocking time hasn't improved, and it's what moves the
+score between runs (a second set of 5 gave a median of 84 with the same LCP).
 
 **Why Best practices stays at 96:** an anonymous visitor's session check
 (`POST /api/v1/auth/refresh`) correctly returns `401`, and browsers log every 4xx as a console
@@ -170,11 +184,11 @@ This is intentional; see [ADR 0002](docs/adr/0002-authentication.md).
 | 10 | Redesign to the “broadsheet” mockups (every page, light and night), offer ink-stamp celebration, animated funnel, ⌘K palette; Settings (name, theme and accent, data export as JSON or CSV, delete account); empty, loading and error states; accessibility (axe scan, dialogs return focus, names that match the visible text) and phone layouts | ✅ |
 | 11 | Playwright flows (sign-up and board drag/keyboard moves; the AI match in the isolated production build), coverage floors in CI, e2e and Docker image jobs; found and fixed a board bug (a card picked up during the page transition landed one column off) | ✅ |
 | 12 | Email verification and password reset: single-use hashed tokens in the link’s fragment, spent only by POST; a non-blocking “confirm your email” banner; reset requests that never reveal whether an account exists; a reset signs out every device and tab; tested end to end against real email in Mailpit | ✅ |
-| 13 | Deploy, demo data, screenshots, write-up | ⏳ |
+| 13 | Deploy, demo accounts, screenshots, write-up | ⏳ |
 
 ### Known limitations and optional work
 
-- **Rate limiting** on login/register: backend (Phase 3, in-process, single instance) and UI countdown from `Retry-After` (Phase 5). Verify client-IP handling before the public deploy (see deployment notes).
+- **Rate limiting** on login/register: backend (Phase 3, in-process, single instance) and UI countdown from `Retry-After` (Phase 5). The client IP can be trusted only because the API refuses requests that skip Vercel ([how](docs/deployment.md#the-origin-secret)).
 - **Kanban drag tests**: the Playwright pipeline flow covers a real pointer drag between columns (past the 5 px threshold) and keyboard moves (Space, arrow, Space), including one ArrowRight from Wishlist moving exactly one column, all checked after a reload. Still checked by hand only: reordering within a column, touch press-and-hold (250 ms) versus swipe-to-scroll, the drop animation with `prefers-reduced-motion`, and auto-scroll near the board edges. Unit tests cover the drop maths and the keyboard's column-to-column targeting; jsdom tests cover keyboard pick-up/drop/cancel, the "Move to…" menu and failures.
 - **Source filter options** come from the board data (every application), since there's no endpoint listing sources. A small `GET /applications/sources` would avoid fetching the board in table view.
 - **Reminders are in-app only**: they show on the application, the calendar and the dashboard. Nothing is emailed or pushed.
@@ -182,7 +196,7 @@ This is intentional; see [ADR 0002](docs/adr/0002-authentication.md).
 - **Resumes** are plain text (up to 50,000 characters), pasted or imported from a PDF or .docx file up to 5 MB. Scanned PDFs (no text layer: no OCR), password-protected files and old .doc files are refused with a message asking to paste the text. Text in columns or tables may come out in the wrong order, which is why the imported text is shown for review before saving.
 - **AI match** is English-only and estimates overlap; it doesn't predict how an employer or an ATS ranks a resume. Its calibration rests on 36 labelled pairs written by one person. Phone-class performance is unmeasured until a real device is tried (CPU throttling doesn't reach Web Workers). See ADR 0004.
 - **Data export** leaves out match results (they're derived from a resume and an advert, and can be deleted in Settings). The format is in [docs/architecture.md](docs/architecture.md#data-export).
-- **Landing page performance**: the redesigned landing page scores 71 on mobile Lighthouse (85 before), because it is rendered by JavaScript. Prerendering it to static HTML at build time is planned with the deploy.
+- **Landing page performance**: the page paints at once (it's prerendered), but hydrating it still runs the whole main bundle (~114 KB gzip), about 0.4 s of blocking time on Lighthouse's simulated phone. The sign-in form appears once that has run.
 - **Email address** is shown in Settings but can't be changed yet: it would need the new address confirmed before the switch.
 - **Command palette** searches applications, pages and actions; per-application actions (add a note, move, match) from the mockup are left for later.
 - **Settings side nav** links to each section but doesn't highlight the one in view.
@@ -191,6 +205,8 @@ This is intentional; see [ADR 0002](docs/adr/0002-authentication.md).
 - **Dashboard bundle**: Recharts makes the lazy `/dashboard` chunk ~116 KB gzip (the main bundle is unaffected). If first paint matters later, the chart can become its own lazy chunk so the figures show first.
 - **Cross-tab sessions** use the Web Locks API, which needs a secure context (HTTPS or `localhost`). Opening the dev server from another device via a LAN IP uses the fallback path; see ADR 0002.
 - **Email addresses**: format is checked on client and server, and sign-up rejects domains that DNS confirms can't receive mail (typos like `gmial.com`). A verification link proves the inbox, but confirming is optional: the app works either way.
+- **Demo accounts** are temporary: “Try the demo” gives each visitor their own filled account, deleted after 24 hours, and signing out of one is final. Creating it takes 10–16 s on a 0.1 CPU host (measured locally with that limit). See ADR 0002 “Demo accounts”.
+- **Cold starts**: the free API host sleeps after 15 idle minutes and takes about a minute to wake. Pages still open, the app says why it’s waiting, and it carries on by itself ([how](docs/architecture.md#cold-starts)). What the host answers during a start is undocumented, so this is tested against simulated answers until the deploy.
 - **The deployed demo sends no email** (zero spend, and the free host blocks SMTP): it hides the verify banner and “Forgot your password?”. Run it locally with Mailpit to try both flows. See ADR 0002 “Provider for the deployed demo”.
 
 See [docs/adr/0002-authentication.md](docs/adr/0002-authentication.md), [docs/adr/0003-kanban-drag-and-drop.md](docs/adr/0003-kanban-drag-and-drop.md), [docs/adr/0004-resume-matching-local-embeddings.md](docs/adr/0004-resume-matching-local-embeddings.md) and [docs/deployment.md](docs/deployment.md).

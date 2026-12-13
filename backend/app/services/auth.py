@@ -75,12 +75,15 @@ def issue_refresh_token(db: Session, user: User, *, family_id: uuid.UUID | None 
     token's family_id so the whole chain of tokens can be revoked together.
     """
     raw = generate_refresh_token()
+    expires_at = datetime.now(UTC) + timedelta(days=get_settings().refresh_token_expire_days)
+    if user.expires_at is not None:  # a demo session ends with its account
+        expires_at = min(expires_at, user.expires_at)
     db.add(
         RefreshToken(
             user_id=user.id,
             family_id=family_id or uuid.uuid4(),
             token_hash=hash_refresh_token(raw),
-            expires_at=datetime.now(UTC) + timedelta(days=get_settings().refresh_token_expire_days),
+            expires_at=expires_at,
         )
     )
     db.commit()
